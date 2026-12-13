@@ -258,7 +258,7 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
         (f"0-Privacy  {zp[-1]:.0f} ({_fmt_delta(zp[-1])})", zp[-1], main_color)
     ]
     if zk:
-        endpoints.append((f"ZK Patch  {zk[-1]:.0f} ({_fmt_delta(zk[-1])})", zk[-1], zk_color))
+        endpoints.append((f"With ZK  {zk[-1]:.0f} ({_fmt_delta(zk[-1])})", zk[-1], zk_color))
     if base:
         endpoints.append((f"Baseline  {base[-1]:.0f} ({_fmt_delta(base[-1])})", base[-1], "#94a3b8"))
 

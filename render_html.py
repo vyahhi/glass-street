@@ -124,8 +124,9 @@ def _normalize_metric_key(raw: str) -> str:
         "year-1 transition": "Year-1",
         "year-5": "Year-5",
         "year-5 equilibrium": "Year-5",
-        "zk patch (yr 5)": "ZK Patch (Yr 5)",
-        "zk-patch counterfactual (yr 5)": "ZK Patch (Yr 5)",
+        "zk patch (yr 5)": "With ZK (Yr 5)",
+        "with zk (yr 5)": "With ZK (Yr 5)",
+        "zk-patch counterfactual (yr 5)": "With ZK (Yr 5)",
         "confidence": "Confidence",
         "primary moat": "Primary Moat",
         "primary moat type": "Primary Moat",
@@ -457,7 +458,7 @@ def render_html_report(
     moat = metrics.get("Primary Moat", "").strip()
 
     # Build clean 5-column KPI strip with crisp single-line labels.
-    kpi_keys = ["Day-1 Shock", "Year-1", "Year-5", "ZK Patch (Yr 5)", "Confidence"]
+    kpi_keys = ["Day-1 Shock", "Year-1", "Year-5", "With ZK (Yr 5)", "Confidence"]
     kpi_html_parts: list[str] = []
     for k in kpi_keys:
         if k not in metrics:
@@ -469,7 +470,7 @@ def render_html_report(
                 val_cls += " pos"
             elif val.strip().startswith("-"):
                 val_cls += " neg"
-        elif k == "ZK Patch (Yr 5)":
+        elif k == "With ZK (Yr 5)":
             val_cls += " zk"
         kpi_html_parts.append(
             f'<div class="kpi-card">'
@@ -516,13 +517,13 @@ def render_html_report(
               <h2>5-Year Stock Trajectory</h2>
               <p class="chart-sub">Indexed value (Today = 100) &middot; Linear 0&ndash;5 year scale &middot; Hover any point</p>
             </div>
-            <div class="chart-controls">
-              <span class="series-pill"><span class="swatch swatch-main"></span>0-Privacy</span>
-              <button class="toggle-btn active" data-series="band"><span class="swatch swatch-band"></span>Range</button>
-              <button class="toggle-btn active" data-series="zk"><span class="swatch swatch-zk"></span>ZK Patch</button>
-              <button class="toggle-btn active" data-series="baseline"><span class="swatch swatch-base"></span>Baseline</button>
-              {png_btn}
-            </div>
+            {png_btn}
+          </div>
+          <div class="chart-legend" aria-label="Chart legend">
+            <span class="legend-item"><span class="swatch swatch-main"></span>Zero-Privacy</span>
+            <span class="legend-item"><span class="swatch swatch-band"></span>Uncertainty Range</span>
+            <span class="legend-item"><span class="swatch swatch-zk"></span>With ZK Proofs (selective privacy)</span>
+            <span class="legend-item"><span class="swatch swatch-base"></span>Normal Baseline</span>
           </div>
           <div class="chart-stage" id="chart-stage">
             <svg id="trajectory-svg" viewBox="0 0 960 420" role="img" aria-label="5-Year Zero-Privacy Stock Trajectory"></svg>
@@ -973,42 +974,48 @@ def render_html_report(
     .chart-header {{
       display: flex;
       justify-content: space-between;
-      align-items: flex-start;
+      align-items: center;
       gap: 16px;
       flex-wrap: wrap;
-      margin-bottom: 14px;
+      margin-bottom: 10px;
     }}
     .chart-header h2 {{ margin-bottom: 2px; }}
     .chart-sub {{ font-size: 12.8px; color: var(--muted); margin: 0; }}
-    .chart-controls {{
+    .chart-legend {{
       display: flex;
-      gap: 8px;
+      gap: 16px;
       flex-wrap: wrap;
       align-items: center;
+      margin-bottom: 12px;
+      font-size: 12.5px;
+      color: #cbd5e1;
     }}
-    .toggle-btn, .btn-subtle, .series-pill {{
+    .legend-item {{
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      appearance: none;
+      gap: 7px;
+    }}
+    .btn-subtle {{
+      display: inline-flex;
+      align-items: center;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--muted);
-      padding: 6px 11px;
+      padding: 6px 12px;
       border-radius: 8px;
       font-size: 12px;
       font-weight: 600;
+      cursor: pointer;
       transition: all 0.15s ease;
     }}
-    .series-pill {{
+    .btn-subtle:hover {{
+      border-color: #64748b;
       color: #f8fafc;
-      border-color: var(--badge-border);
-      background: var(--badge-bg);
+      text-decoration: none;
     }}
-    .toggle-btn, .btn-subtle {{ cursor: pointer; }}
     .swatch {{
       display: inline-block;
-      width: 12px;
+      width: 14px;
       height: 3px;
       border-radius: 2px;
     }}
@@ -1016,17 +1023,6 @@ def render_html_report(
     .swatch-band {{ height: 9px; background: var(--accent); opacity: 0.35; border-radius: 2px; }}
     .swatch-zk {{ background: repeating-linear-gradient(90deg, var(--zk) 0 5px, transparent 5px 8px); }}
     .swatch-base {{ background: repeating-linear-gradient(90deg, #94a3b8 0 2px, transparent 2px 5px); }}
-    .toggle-btn.active {{
-      color: #f8fafc;
-      border-color: #475569;
-      background: #1e293b;
-    }}
-    .toggle-btn:not(.active) {{ opacity: 0.55; }}
-    .toggle-btn:hover, .btn-subtle:hover {{
-      border-color: #64748b;
-      color: #f8fafc;
-      text-decoration: none;
-    }}
     .chart-stage {{
       position: relative;
       width: 100%;
@@ -1131,7 +1127,6 @@ def render_html_report(
     const stage = document.getElementById("chart-stage");
     const tooltip = document.getElementById("chart-tooltip");
     const pts = TRAJECTORY.points;
-    const state = {{ band: true, zk: true, baseline: true }};
 
     const W = 960, H = 420;
     const pad = {{ left: 58, right: 176, top: 38, bottom: 48 }};
@@ -1177,10 +1172,9 @@ def render_html_report(
 
       const vals = [100];
       pts.forEach(p => {{
-        vals.push(p.zero_privacy);
-        if (state.band) vals.push(p.low ?? p.zero_privacy, p.high ?? p.zero_privacy);
-        if (state.zk && p.zk_patch != null) vals.push(p.zk_patch);
-        if (state.baseline && p.baseline != null) vals.push(p.baseline);
+        vals.push(p.zero_privacy, p.low ?? p.zero_privacy, p.high ?? p.zero_privacy);
+        if (p.zk_patch != null) vals.push(p.zk_patch);
+        if (p.baseline != null) vals.push(p.baseline);
       }});
       const rawMin = Math.min(...vals);
       const rawMax = Math.max(...vals);
@@ -1228,21 +1222,19 @@ def render_html_report(
       }}
 
       // Uncertainty band
-      if (state.band) {{
-        const upper = pts.map((p, i) => `${{xPos(i)}},${{yPos(p.high ?? p.zero_privacy)}}`).join(" ");
-        const lower = pts.slice().reverse().map((p, ri) => `${{xPos(pts.length - 1 - ri)}},${{yPos(p.low ?? p.zero_privacy)}}`).join(" ");
-        svg.appendChild(el("polygon", {{ points: `${{upper}} ${{lower}}`, fill: MAIN_COLOR, "fill-opacity": 0.16 }}));
-      }}
+      const upper = pts.map((p, i) => `${{xPos(i)}},${{yPos(p.high ?? p.zero_privacy)}}`).join(" ");
+      const lower = pts.slice().reverse().map((p, ri) => `${{xPos(pts.length - 1 - ri)}},${{yPos(p.low ?? p.zero_privacy)}}`).join(" ");
+      svg.appendChild(el("polygon", {{ points: `${{upper}} ${{lower}}`, fill: MAIN_COLOR, "fill-opacity": 0.16 }}));
 
       // Baseline
-      if (state.baseline && pts.every(p => p.baseline != null)) {{
+      if (pts.every(p => p.baseline != null)) {{
         const d = pts.map((p, i) => `${{i === 0 ? "M" : "L"}}${{xPos(i)}} ${{yPos(p.baseline)}}`).join(" ");
         svg.appendChild(el("path", {{ d, fill: "none", stroke: "#64748b", "stroke-width": 1.8, "stroke-dasharray": "3 5" }}));
         pts.forEach((p, i) => svg.appendChild(el("circle", {{ cx: xPos(i), cy: yPos(p.baseline), r: 3, fill: "#64748b" }})));
       }}
 
-      // ZK Patch
-      if (state.zk && pts.every(p => p.zk_patch != null)) {{
+      // With ZK Proofs
+      if (pts.every(p => p.zk_patch != null)) {{
         const d = pts.map((p, i) => `${{i === 0 ? "M" : "L"}}${{xPos(i)}} ${{yPos(p.zk_patch)}}`).join(" ");
         svg.appendChild(el("path", {{ d, fill: "none", stroke: "#38bdf8", "stroke-width": 2.4, "stroke-dasharray": "8 5" }}));
         pts.forEach((p, i) => svg.appendChild(el("rect", {{ x: xPos(i) - 3.5, y: yPos(p.zk_patch) - 3.5, width: 7, height: 7, rx: 1.5, fill: "#38bdf8" }})));
@@ -1263,7 +1255,7 @@ def render_html_report(
         const xi = xPos(item.i);
         const yi = yPos(item.p.zero_privacy);
         let above = idx % 2 === 0;
-        if (state.zk && item.p.zk_patch != null) {{
+        if (item.p.zk_patch != null) {{
           const gapAbove = item.p.zk_patch - item.p.zero_privacy;
           if (gapAbove > 0 && gapAbove < span * 0.25) above = false;
           else if (gapAbove < 0 && gapAbove > -span * 0.25) above = true;
@@ -1298,10 +1290,10 @@ def render_html_report(
       const ends = [
         {{ text: `0-Privacy ${{Math.round(last.zero_privacy)}} (${{fmtDelta(last.zero_privacy)}})`, y: yPos(last.zero_privacy), color: MAIN_COLOR }},
       ];
-      if (state.zk && last.zk_patch != null) {{
-        ends.push({{ text: `ZK Patch ${{Math.round(last.zk_patch)}} (${{fmtDelta(last.zk_patch)}})`, y: yPos(last.zk_patch), color: "#38bdf8" }});
+      if (last.zk_patch != null) {{
+        ends.push({{ text: `With ZK ${{Math.round(last.zk_patch)}} (${{fmtDelta(last.zk_patch)}})`, y: yPos(last.zk_patch), color: "#38bdf8" }});
       }}
-      if (state.baseline && last.baseline != null) {{
+      if (last.baseline != null) {{
         ends.push({{ text: `Baseline ${{Math.round(last.baseline)}} (${{fmtDelta(last.baseline)}})`, y: yPos(last.baseline), color: "#94a3b8" }});
       }}
       ends.sort((a, b) => a.y - b.y);
@@ -1334,13 +1326,13 @@ def render_html_report(
           hoverLine.setAttribute("x2", cx);
           hoverLine.setAttribute("visibility", "visible");
           let rows = `<div class="tt-row"><span style="color:${{MAIN_COLOR}}">Zero-Privacy</span><strong>${{Math.round(p.zero_privacy)}} (${{fmtDelta(p.zero_privacy)}})</strong></div>`;
-          if (state.band && p.low != null && p.high != null) {{
+          if (p.low != null && p.high != null) {{
             rows += `<div class="tt-row"><span style="color:#94a3b8">Range</span><span>${{Math.round(p.low)}} &ndash; ${{Math.round(p.high)}}</span></div>`;
           }}
-          if (state.zk && p.zk_patch != null) {{
-            rows += `<div class="tt-row"><span style="color:#38bdf8">ZK Patch</span><strong>${{Math.round(p.zk_patch)}} (${{fmtDelta(p.zk_patch)}})</strong></div>`;
+          if (p.zk_patch != null) {{
+            rows += `<div class="tt-row"><span style="color:#38bdf8">With ZK Proofs</span><strong>${{Math.round(p.zk_patch)}} (${{fmtDelta(p.zk_patch)}})</strong></div>`;
           }}
-          if (state.baseline && p.baseline != null) {{
+          if (p.baseline != null) {{
             rows += `<div class="tt-row"><span style="color:#94a3b8">Baseline</span><span>${{Math.round(p.baseline)}} (${{fmtDelta(p.baseline)}})</span></div>`;
           }}
           if (p.event) {{
@@ -1362,15 +1354,6 @@ def render_html_report(
         tooltip.hidden = true;
       }};
     }}
-
-    document.querySelectorAll(".toggle-btn").forEach(btn => {{
-      btn.addEventListener("click", () => {{
-        const key = btn.dataset.series;
-        state[key] = !state[key];
-        btn.classList.toggle("active", state[key]);
-        draw();
-      }});
-    }});
 
     draw();
   }})();

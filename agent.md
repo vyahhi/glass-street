@@ -72,7 +72,7 @@ Produce a crisp, high-signal report using **exact section headings in this exact
 | **Day-1 Shock** | *(e.g. -25% to -35%)* |
 | **Year-1** | *(e.g. -40% to -55%)* |
 | **Year-5** | *(e.g. -35% to -55%)* |
-| **ZK Patch (Yr 5)** | *(e.g. -5% to +15%)* |
+| **With ZK (Yr 5)** | *(e.g. -5% to +15%)* |
 | **Confidence** | `High` / `Medium` / `Low` |
 | **Primary Moat** | *(Concise 3–8 word label, e.g. Physical Fabs & Yield Know-How / Regulated Network + Opacity Rent)* |
 
