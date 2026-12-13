@@ -323,9 +323,9 @@ def reconcile_report_markdown(markdown: str, engine_result: dict[str, Any], doss
             text,
             flags=re.MULTILINE | re.DOTALL | re.IGNORECASE,
         )
-    elif re.search(r"^##\s+Deep Dive:\s*8-Force", text, re.MULTILINE | re.IGNORECASE):
+    elif re.search(r"^##\s+Deep Dive:\s*(?:8|9)-Force", text, re.MULTILINE | re.IGNORECASE):
         text = re.sub(
-            r"(^##\s+Deep Dive:\s*8-Force)",
+            r"(^##\s+Deep Dive:\s*(?:8|9)-Force)",
             bridge_section + "\n\\1",
             text,
             count=1,

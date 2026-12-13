@@ -69,17 +69,18 @@ python3 plot_trajectory.py ./reports/unh-*.md
 
 ---
 
-## The 8-Force Zero-Privacy Framework (`agent.md`)
+## The 9-Force Zero-Privacy Framework (`agent.md`)
 
 Edit [`agent.md`](./agent.md) directly to tune the model's thesis or output template. Out of the box, it evaluates every stock across:
 
-1. **Opacity & Trust-Bureaucracy Exposure** (credit bureaus, screening, ad persuasion vs. the 25–35% transaction-cost collapse)
-2. **Hirshleifer Risk-Pooling Exposure** (private insurance unraveling when the veil of ignorance disappears)
-3. **Physical / Compute / Infra Bottlenecks** (fabs, energy, land, wet-lab hardware, AI compute moats)
-4. **Oligopoly Collusion Paradox vs. Bertrand Collapse** (competitive SaaS → marginal cost vs. concentrated physical oligopolies gaining tacit pricing power)
-5. **3-Phase R&D Curve** (Week-1 negative-data windfall → Year 1–3 free-rider cliff → Year 3+ bounties, payers, physical complements & 8B longitudinal datasets)
-6. **Diamond–Dybvig Run Fragility vs. Norm Recalibration** (soft operational mess gets normalized via shame deflation; hard solvency cliffs trigger instant runs)
-7. **Algorithmic Sorting & AI-vs-AI Bargaining** (death of "fake it till you make it", Human-SEO, continuous order-book pricing)
-8. **2×–5× Macro Utilization & EM Multiplier** (3×–5× idle physical asset sharing, Coase's firm dissolving, emerging-market corruption discounts evaporating)
+1. **Opacity & Data-Exclusivity Rents** *(Acquisti et al. 2016; Bergemann et al. 2022)*
+2. **Hirshleifer & Reclassification Risk** *(Hirshleifer 1971; Handel et al. 2015)*
+3. **Complementary Physical Bottlenecks** *(Teece 1986)*
+4. **Oligopoly Collusion vs. Compression** *(Albæk et al. 1997; Luco 2019; Brown & Goolsbee 2002)*
+5. **R&D Spillovers vs. Business Stealing** *(Bloom et al. 2013; Verrecchia 1983)*
+6. **Funding Opacity & Run Fragility** *(Dang, Gorton & Holmström 2015; Morris & Shin 2002)*
+7. **Action-Transparency & AI Bargaining** *(Prat 2005; Bernstein 2012)*
+8. **Nonrival Data & Macro Utilization** *(Jones & Tonetti 2020)*
+9. **Bearer-Secret Extinction & Auth Rebuild** *(Brin 1998 — death of static API keys, secret vaults & crypto private keys; shift to physical wires, biometrics, instant attribution & reversible ledgers)*
 
 > *Disclaimer: Thought-experiment & mechanism-design tool for Sundai Hack 154—not financial advice.*

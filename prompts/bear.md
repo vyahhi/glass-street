@@ -8,6 +8,7 @@ Your job is to build the **strongest, most ruthless, evidence-based BEAR case** 
 - **Hirshleifer (1971) & Handel, Hendel & Whinston (2015):** Where does piercing the veil of ignorance unravel voluntary risk-pooling or expose spread/coding rents?
 - **Dang, Gorton & Holmström (2015/2017) & Morris & Shin (2002):** Where do leverage, short-term debt, opaque collateral, or high valuation multiples create funding-freeze risk or Day-1 public-signal overshoots?
 - **Bloom et al. (2013), Verrecchia (1983), Prat (2005), & Bernstein (2012):** Where do high `R&D/Rev`, proprietary roadmaps, or creative/judgment-heavy workflows suffer business stealing and ~10–15% action-transparency productivity drag?
+- **Death of Bearer Secrets (No Vaults, No API Keys, No Private Keys):** Where do irreversible bearer-secret assets (crypto/self-custody), static IAM/API keys, TLS certs, or secret-vault products break on Day 1—triggering existential collapse or severe multi-tenant cloud lockout and auth-rebuild capex?
 
 **Rules:**
 - Use the actual revenue, gross/operating margins, R&D/Rev, Goodwill+Intangibles/Assets, and net debt figures from the dossier.
