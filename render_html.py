@@ -488,11 +488,19 @@ def render_html_report(
             "</section>"
         )
 
-    moat_pill_html = (
-        f'<div class="moat-pill"><span class="moat-key">Moat:</span> {html.escape(moat)}</div>'
-        if moat
-        else ""
-    )
+    moat_pill_html = ""
+    pills: list[str] = []
+    if moat:
+        pills.append(f'<span class="moat-pill"><span class="moat-key">Moat:</span> {html.escape(moat)}</span>')
+    if trajectory and trajectory.get("current_price") and trajectory.get("y5_price_p50"):
+        cur_px = float(trajectory["current_price"])
+        y5_px = float(trajectory["y5_price_p50"])
+        pills.append(
+            f'<span class="moat-pill"><span class="moat-key">Price:</span> '
+            f'${cur_px:,.2f} &rarr; <strong>${y5_px:,.2f}</strong> (Yr-5 P50)</span>'
+        )
+    if pills:
+        moat_pill_html = f'<div class="pill-row">{"".join(pills)}</div>'
 
     # Chart section + optional raw JSON drawer at the bottom.
     png_data_uri = ""
@@ -629,9 +637,14 @@ def render_html_report(
       line-height: 1.12;
       letter-spacing: -0.025em;
     }}
+    .pill-row {{
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }}
     .moat-pill {{
       display: inline-block;
-      margin-top: 10px;
       padding: 4px 11px;
       border-radius: 999px;
       font-size: 12.5px;

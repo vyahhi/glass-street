@@ -54,23 +54,19 @@ Use these **peer-reviewed empirical findings and formal theorems** to calibrate 
 
 ---
 
-## Quantitative Calibration & Research Process (Do Before Writing)
+## Quantitative Calibration & Synthesis Process
 
-1. **Verify real company fundamentals first:** If live web search is available, check the company's **current** revenue segments, operating margins, market concentration / key rivals, and balance-sheet leverage (net cash vs. net debt). Never fabricate exact current stock prices or filing numbers—note when figures are directional estimates.
-2. **Build a Segment-Weighted Valuation Bridge:**
-   - Break the company into its real major revenue/profit segments (summing to ~100% of Enterprise Value).
-   - For each segment, estimate the Year-5 Enterprise Value impact (%) anchored to the empirical benchmarks above (Teece, Albæk/Luco vs. Brown/Goolsbee, Hirshleifer/Handel, Dang-Gorton-Holmström, Prat/Bernstein, Jones-Tonetti).
-   - Compute the **weighted Enterprise Value change**, adjust for **balance-sheet leverage** (debt amplifies equity % change; net cash dampens it), and apply **Morris–Shin overshoot** where appropriate for Day-1 / Year-1.
-3. **Strict Internal Consistency & Baseline Math Check (CRITICAL):**
-   - Remember that **`baseline` compounds at ~8%/yr** (`Today = 100` → `Y1 = 108` → `Y5 ≈ 147`).
-   - Your **Segment Valuation Bridge** computes the **structural Zero-Privacy impact relative to the normal-world baseline** (`S`, e.g., `+25%` structural boost or `-35%` structural hit).
-   - Therefore, in **absolute indexed terms (`Today = 100`)**:
-     - `ZeroPrivacy(Y5) ≈ Baseline(Y5) × (1 + S)` (e.g., if `S = +25%` on top of normal compounding, `Y5 ≈ 147 × 1.25 ≈ 184`, i.e., **+84% vs. Today**; if `S = -50%`, `Y5 ≈ 147 × 0.50 ≈ 74`, i.e., **-26% vs. Today**).
-   - **Verdict Consistency Rule:**
-     - `STRONG LONG` / `LONG` **MUST** outperform `baseline` at Year 5 (`zero_privacy(Y5) > baseline(Y5)`). Never label a stock `LONG` if its Year-5 curve finishes *below* the `baseline` line!
-     - `NEUTRAL` tracks close to `baseline` at Year 5 (within roughly ±15% of `baseline(Y5)`).
-     - `SHORT` / `EXTINCTION SHORT` **MUST** materially underperform `baseline` at Year 5 (`zero_privacy(Y5) < baseline(Y5)` — and typically `< 100` for outright shorts).
-   - Header table `Day-1 Shock`, `Year-1`, and `Year-5` percentages are **vs. Today (`100`)** and must strictly straddle the `zero_privacy` values in the `5-Year Trajectory Data` JSON.
+You will be given a **Verified Quantitative Dossier** (live SEC EDGAR XBRL filings + Yahoo Finance price/volatility) and, in full mode, independent **Bull** and **Bear** analyst memos.
+
+1. **Adjudicate Bull vs. Bear explicitly:** Do not split the difference lazily. Weigh which peer-reviewed mechanism dominates for *each* real revenue segment using the actual SEC margins, `R&D/Rev`, `PP&E/Assets`, `Goodwill+Intangibles/Assets`, and `Net Debt`.
+2. **Emit calibrated segment parameters in `glass-street-model`:** A deterministic Python engine will compute the exact multiplicative Enterprise Value impact (`(1+ΔRev)×(1+ΔMargin)×(1+ΔMultiple) − 1`), apply the exact SEC `EV → Equity` balance-sheet leverage transform, and run a **1,000-path Monte Carlo simulation** to generate P10/P50/P90 ranges and the 5-year chart!
+   - `rev_impact_y5_pct`: structural Year-5 revenue % change **relative to normal-world Year-5 baseline** (e.g., `+15` or `-25`).
+   - `margin_impact_y5_pct`: structural Year-5 operating margin % change **relative to current/baseline operating margin** (e.g., `-20` means a 30% margin compresses to 24%; `+10` means a 20% margin expands to 22%).
+   - `multiple_impact_y5_pct`: structural Year-5 EV/EBIT (or P/E) multiple % change vs. baseline (e.g., `-15` for higher earnings risk or weaker moat; `+10` for stronger durable bottleneck).
+   - `uncertainty_sd_pct`: segment Year-5 structural dispersion (typically `12`–`30`, higher for uncertain regulatory/R&D outcomes).
+   - `day1_overshoot_factor`: *Morris & Shin (2002)* immediate repricing intensity (`0.6` for slow-repricing regulated/physical firms, `1.0` normal, `1.25`–`1.4` for high-beta/narrative/fragile-funding stocks).
+   - `trough_year` & `trough_drag_pct`: temporary Phase-2 transition crunch (e.g. `trough_year: 1.0`, `trough_drag_pct: -10` for R&D freeze or contract repricing before Phase-3 stabilization; `0` if none).
+3. **Keep prose and numbers consistent:** Ensure your Verdict, One-Line Thesis, Plain-English takeaways, and 8-Force scores match the direction and magnitude of the `glass-street-model` parameters you output.
 
 ---
 
@@ -135,30 +131,44 @@ Produce a crisp, high-signal report using **exact section headings in this exact
 ## Deep Dive: Strongest Counter-Thesis
 - Concise, steelmanned objection explaining how this verdict could be wrong (citing which empirical force could dominate the other way).
 
-## 5-Year Trajectory Data
-Include a single valid JSON block tagged `glass-street-trajectory` representing the simulated 5-year indexed stock trajectory (normalized so **Today = 100**). Ensure all numbers are strictly consistent with the Day-1, Year-1, and Year-5 estimates in your header table and Segment Valuation Bridge above.
+## Quantitative Model Parameters
+Include a single valid JSON block tagged `glass-street-model` with your calibrated segment parameters. The deterministic Python valuation & Monte Carlo engine will use this block (plus the verified SEC balance sheet and live share price) to compute the exact Valuation Bridge and 5-year P10/P50/P90 trajectory.
 
-Use **exact labels**: `["Today", "Day 1", "M3", "M6", "Y1", "Y2", "Y3", "Y4", "Y5"]`.
-- `zero_privacy`: base-case indexed price under permanent 0-privacy (`100` at `"Today"`).
-- `low` / `high`: plausible uncertainty band around `zero_privacy` (`low <= zero_privacy <= high`, all `100` at `"Today"`, `>= 1`).
-- `baseline`: status-quo normal-world reference trajectory (`100` at `"Today"`, e.g. steady ~8%/yr compounding to ~147 at `"Y5"`).
-- `event`: optional short (2–4 word) inflection label on at most 3 key points (use `null` for the rest).
+- `ev_weight` values across `segments` must sum to `1.0`.
+- `events`: up to 3 short (2–4 word) milestone labels anchored to horizons in `["Day 1", "M3", "M6", "Y1", "Y2", "Y3", "Y4", "Y5"]`.
 
-```json glass-street-trajectory
+```json glass-street-model
 {
   "ticker": "TICKER",
   "company": "Company Name",
-  "verdict": "LONG",
-  "points": [
-    {"label": "Today", "zero_privacy": 100, "low": 100, "high": 100, "baseline": 100, "event": null},
-    {"label": "Day 1", "zero_privacy": 110, "low": 103, "high": 118, "baseline": 100, "event": "Shock repricing"},
-    {"label": "M3", "zero_privacy": 105, "low": 94, "high": 118, "baseline": 102, "event": null},
-    {"label": "M6", "zero_privacy": 98, "low": 84, "high": 115, "baseline": 104, "event": null},
-    {"label": "Y1", "zero_privacy": 102, "low": 82, "high": 124, "baseline": 108, "event": "Incentive trough"},
-    {"label": "Y2", "zero_privacy": 125, "low": 96, "high": 158, "baseline": 117, "event": null},
-    {"label": "Y3", "zero_privacy": 152, "low": 115, "high": 195, "baseline": 126, "event": "New equilibrium"},
-    {"label": "Y4", "zero_privacy": 178, "low": 132, "high": 225, "baseline": 136, "event": null},
-    {"label": "Y5", "zero_privacy": 205, "low": 155, "high": 255, "baseline": 147, "event": null}
+  "baseline_cagr_pct": 8.0,
+  "day1_overshoot_factor": 0.95,
+  "trough_year": 1.0,
+  "trough_drag_pct": -6.0,
+  "segments": [
+    {
+      "name": "Segment 1",
+      "ev_weight": 0.60,
+      "rev_impact_y5_pct": -15.0,
+      "margin_impact_y5_pct": -20.0,
+      "multiple_impact_y5_pct": -10.0,
+      "uncertainty_sd_pct": 18.0,
+      "research_basis": "Exclusive data rents compress (Bergemann et al. 2022)"
+    },
+    {
+      "name": "Segment 2",
+      "ev_weight": 0.40,
+      "rev_impact_y5_pct": 25.0,
+      "margin_impact_y5_pct": 5.0,
+      "multiple_impact_y5_pct": 5.0,
+      "uncertainty_sd_pct": 16.0,
+      "research_basis": "Physical bottleneck gains volume (Teece 1986; Jones & Tonetti 2020)"
+    }
+  ],
+  "events": [
+    {"label": "Day 1", "text": "Shock repricing"},
+    {"label": "Y1", "text": "Margin reset"},
+    {"label": "Y3", "text": "New equilibrium"}
   ]
 }
 ```

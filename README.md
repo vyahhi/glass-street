@@ -16,24 +16,28 @@ Requires Python 3.10+ and the [`codex`](https://github.com/openai/codex) CLI ins
 ./glass-street "Moderna (MRNA)"
 ```
 
-Each run:
-1. Loads the Zero-Privacy economic & game-theory framework from [`agent.md`](./agent.md).
-2. Invokes `codex --search exec` in read-only, ephemeral mode to ground on the company's real business model and score it across **8 structural forces**.
-3. Prints a structured Markdown equity research memo to stdout, renders both a **5-year stock trajectory PNG** and a **self-contained interactive browser HTML report** (with hover tooltips, KPI cards, plain-English takeaways first, and diverging `-5..+5` scorecard bars), and saves `.md`, `.png`, and `.html` under `./reports/`.
+Each run executes a 4-stage quantitative pipeline:
+1. **Live Fundamentals (`market_data.py`):** Pulls verified **SEC EDGAR XBRL** filings (Revenue, Gross/Operating Margins, R&D/Rev, PP&E/Assets, Cash, Debt, EV/Equity leverage) + **Yahoo Finance** live share price & 5-year volatility.
+2. **Adversarial Red-Team (`prompts/bull.md` + `prompts/bear.md`):** Runs independent **Bull** and **Bear** analysts in parallel against the verified SEC dossier (use `--fast` to skip the debate for 1-pass speed).
+3. **Chief Economist Synthesis (`agent.md`):** Adjudicates Bull vs. Bear using peer-reviewed industrial organization & information-economics research (Teece 1986; Albæk et al. 1997; Luco 2019; Brown & Goolsbee 2002; Dang, Gorton & Holmström 2015; Prat 2005; Bernstein 2012; Jones & Tonetti 2020; Bergemann et al. 2022; Hirshleifer 1971; Handel et al. 2015; Bloom et al. 2013; Morris & Shin 2002).
+4. **Deterministic Valuation & Monte Carlo (`valuation_engine.py`):** Computes exact segment-weighted EV impacts, exact balance-sheet `EV → Equity` leverage, and a **1,000-path correlated Monte Carlo simulation** for P10/P50/P90 ranges & implied 5-year share price targets—then renders `.md`, `.png`, and self-contained `.html` under `./reports/`.
 
 ---
 
 ## Options
 
 ```bash
+# Fast 1-pass mode (skips Bull/Bear debate; still uses live SEC data + 1,000-path Monte Carlo)
+./glass-street NVDA --fast --open
+
 # Add a Cambridge, MA / Kendall Square ecosystem lens
 ./glass-street MRNA --cambridge
 
 # Pass extra custom context or a hypothesis
 ./glass-street EFX --context "Focus on The Work Number income verification business"
 
-# Override the Codex model
-./glass-street NVDA -m gpt-5.4
+# Override model or reasoning effort (defaults: gpt-6.1-sol, --reasoning high)
+./glass-street NVDA -m gpt-6-luna --reasoning medium
 
 # Disable live web search (offline / faster)
 ./glass-street TSM --no-search

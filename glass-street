@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""GlassStreet CLI — Evaluate any stock under the Zero-Privacy scenario via Codex."""
+"""GlassStreet CLI — Quantitative, research-backed stock evaluator under the Zero-Privacy scenario."""
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import os
 import re
@@ -14,13 +15,20 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
+from market_data import fetch_company_dossier, format_dossier_markdown
 from plot_trajectory import extract_trajectory, render_plot
 from render_html import render_html_report
+from valuation_engine import extract_model_spec, reconcile_report_markdown, run_valuation_engine
 
 ROOT_DIR = Path(__file__).resolve().parent
 DEFAULT_PROMPT_PATH = ROOT_DIR / "agent.md"
+BULL_PROMPT_PATH = ROOT_DIR / "prompts" / "bull.md"
+BEAR_PROMPT_PATH = ROOT_DIR / "prompts" / "bear.md"
 REPORTS_DIR = ROOT_DIR / "reports"
+DEFAULT_MODEL = "gpt-6.1-sol"
+DEFAULT_REASONING = "high"
 
 
 def _use_color(stream) -> bool:
@@ -35,7 +43,6 @@ def _style(text: str, *codes: str, enabled: bool) -> str:
 
 def _format_terminal_report(report: str, *, color: bool) -> str:
     """Cleanly format the Markdown report for interactive terminal reading."""
-    # Strip the raw JSON trajectory block from interactive stdout (still saved in .md & .html).
     trimmed = re.sub(
         r"\n##\s+5-Year Trajectory Data.*$",
         "",
@@ -57,7 +64,6 @@ def _format_terminal_report(report: str, *, color: bool) -> str:
             quote = line[2:].strip()
             out_lines.append(_style(f"▎ {quote}", "1", "97", enabled=True))
         else:
-            # Colorize verdict tokens & bold labels gently.
             styled = re.sub(
                 r"`(STRONG LONG|LONG)`",
                 lambda m: _style(f" {m.group(1)} ", "1", "92", enabled=True),
@@ -91,6 +97,11 @@ class _Spinner:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._start = time.monotonic()
+        self._lock = threading.Lock()
+
+    def set_label(self, label: str) -> None:
+        with self._lock:
+            self._label = label
 
     def start(self) -> None:
         if not self._enabled:
@@ -104,8 +115,10 @@ class _Spinner:
         idx = 0
         while not self._stop.wait(0.1):
             elapsed = time.monotonic() - self._start
+            with self._lock:
+                lbl = self._label
             frame = _style(self.FRAMES[idx % len(self.FRAMES)], "36", enabled=color)
-            msg = f"\r{frame} {self._label} {_style(f'{elapsed:.1f}s', '2', enabled=color)}   "
+            msg = f"\r{frame} {lbl} {_style(f'{elapsed:.1f}s', '2', enabled=color)}      "
             sys.stderr.write(msg)
             sys.stderr.flush()
             idx += 1
@@ -115,7 +128,7 @@ class _Spinner:
         if self._enabled and self._thread is not None:
             self._stop.set()
             self._thread.join(timeout=0.5)
-            sys.stderr.write("\r" + " " * (len(self._label) + 20) + "\r")
+            sys.stderr.write("\r" + " " * 96 + "\r")
             sys.stderr.flush()
         return elapsed
 
@@ -125,10 +138,89 @@ def slugify(value: str) -> str:
     return slug[:60] or "stock"
 
 
-def build_prompt(
+def _run_codex_prompt(
+    codex_bin: str,
+    prompt_text: str,
+    *,
+    model: str | None,
+    reasoning_effort: str | None,
+    enable_search: bool,
+    verbose: bool,
+) -> tuple[int, str, str]:
+    """Run a single ephemeral read-only Codex evaluation pass and return (rc, output, err)."""
+    with tempfile.NamedTemporaryFile(prefix="glass-street-", suffix=".md", delete=False) as tmp:
+        tmp_output = Path(tmp.name)
+
+    cmd: list[str] = [codex_bin]
+    if enable_search:
+        cmd.append("--search")
+    cmd.extend(
+        [
+            "exec",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "-s",
+            "read-only",
+            "-c",
+            'approval_policy="never"',
+            "-C",
+            str(ROOT_DIR),
+            "-o",
+            str(tmp_output),
+        ]
+    )
+    if reasoning_effort:
+        cmd.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
+    if model:
+        cmd.extend(["-m", model])
+    cmd.append("-")
+
+    try:
+        if verbose:
+            proc = subprocess.run(
+                cmd,
+                input=prompt_text,
+                text=True,
+                stdout=sys.stderr,
+                stderr=sys.stderr,
+                check=False,
+            )
+            captured_err = ""
+        else:
+            proc = subprocess.run(
+                cmd,
+                input=prompt_text,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+            captured_err = (proc.stderr or proc.stdout or "").strip()
+
+        out_text = tmp_output.read_text(encoding="utf-8").strip() if tmp_output.is_file() else ""
+        return proc.returncode, out_text, captured_err
+    finally:
+        tmp_output.unlink(missing_ok=True)
+
+
+def build_analyst_prompt(role_instructions: str, stock: str, dossier_md: str) -> str:
+    today = dt.date.today().isoformat()
+    return (
+        f"{role_instructions.strip()}\n\n"
+        "---\n\n"
+        f"## Target Stock\n- **Target:** {stock}\n- **Evaluation Date:** {today}\n\n"
+        f"{dossier_md}\n\n"
+        "Write ONLY your concise analyst memo."
+    )
+
+
+def build_cio_prompt(
     agent_instructions: str,
     stock: str,
+    dossier_md: str,
     *,
+    bull_memo: str | None = None,
+    bear_memo: str | None = None,
     cambridge_lens: bool = False,
     extra_context: str | None = None,
 ) -> str:
@@ -147,6 +239,14 @@ def build_prompt(
     if modifiers:
         modifier_block = "\n## Additional Run Modifiers\n" + "\n".join(modifiers) + "\n"
 
+    debate_block = ""
+    if bull_memo or bear_memo:
+        debate_block = "\n---\n\n## Adversarial Investment Committee Debate\n"
+        if bull_memo:
+            debate_block += f"\n### BULL ANALYST MEMO\n{bull_memo.strip()}\n"
+        if bear_memo:
+            debate_block += f"\n### BEAR / RED-TEAM ANALYST MEMO\n{bear_memo.strip()}\n"
+
     return (
         f"{agent_instructions.strip()}\n\n"
         "---\n\n"
@@ -154,31 +254,51 @@ def build_prompt(
         f"- **Target:** {stock}\n"
         f"- **Evaluation Date:** {today}\n"
         f"{modifier_block}\n"
-        "Follow the exact required Markdown report format above. "
-        "Output ONLY the final Markdown report."
+        f"{dossier_md}\n"
+        f"{debate_block}\n"
+        "---\n\n"
+        "Adjudicate the evidence quantitatively, follow the exact required Markdown report format above, "
+        "and include the valid `glass-street-model` JSON block at the end. Output ONLY the final Markdown report."
     )
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="glass-street",
-        description="Evaluate a stock's future under the Zero-Privacy scenario using Codex + agent.md.",
+        description="Evaluate a stock's future under the permanent Zero-Privacy scenario (SEC EDGAR + Bull/Bear Red-Team + Monte Carlo).",
     )
     parser.add_argument(
         "stock",
         nargs="+",
-        help="Stock ticker or company name (e.g. UNH, TSM, 'Moderna (MRNA)', 'Stripe private').",
+        help="Stock ticker or company name (e.g. UNH, TSM, VMC, 'Moderna (MRNA)').",
     )
     parser.add_argument(
         "-m",
         "--model",
-        help="Optional Codex model override (defaults to your Codex config).",
+        default=DEFAULT_MODEL,
+        help=f"Model to use (default: {DEFAULT_MODEL}).",
+    )
+    parser.add_argument(
+        "--reasoning",
+        default=DEFAULT_REASONING,
+        choices=["low", "medium", "high", "xhigh"],
+        help=f"Reasoning effort level (default: {DEFAULT_REASONING}).",
+    )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Skip parallel Bull/Bear adversarial debate and run single-pass CIO synthesis (still uses live SEC/market data + Monte Carlo).",
+    )
+    parser.add_argument(
+        "--no-data",
+        action="store_true",
+        help="Skip fetching live SEC EDGAR and Yahoo Finance fundamentals.",
     )
     parser.add_argument(
         "--prompt",
         type=Path,
         default=DEFAULT_PROMPT_PATH,
-        help=f"Path to agent prompt markdown file (default: {DEFAULT_PROMPT_PATH.name}).",
+        help=f"Path to CIO agent prompt markdown file (default: {DEFAULT_PROMPT_PATH.name}).",
     )
     parser.add_argument(
         "--cambridge",
@@ -192,7 +312,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--no-search",
         action="store_true",
-        help="Disable Codex live web search (--search is enabled by default).",
+        help="Disable live web search (--search is enabled by default).",
     )
     parser.add_argument(
         "-o",
@@ -235,7 +355,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "-v",
         "--verbose",
         action="store_true",
-        help="Stream full Codex execution logs to stderr.",
+        help="Stream detailed agent execution logs to stderr.",
     )
     parser.add_argument(
         "-q",
@@ -246,7 +366,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Print the codex command and assembled prompt without executing Codex.",
+        help="Print the assembled CIO prompt and output paths without executing LLM calls.",
     )
     return parser.parse_args(argv)
 
@@ -264,14 +384,6 @@ def main(argv: list[str] | None = None) -> int:
     if not codex_bin and not args.dry_run:
         print("error: 'codex' CLI not found on PATH.", file=sys.stderr)
         return 1
-
-    agent_instructions = prompt_path.read_text(encoding="utf-8")
-    full_prompt = build_prompt(
-        agent_instructions,
-        stock,
-        cambridge_lens=args.cambridge,
-        extra_context=args.context,
-    )
 
     save_path: Path | None = None
     timestamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -300,162 +412,198 @@ def main(argv: list[str] | None = None) -> int:
         else:
             html_path = REPORTS_DIR / f"{base_stem}.html"
 
-    with tempfile.NamedTemporaryFile(prefix="glass-street-", suffix=".md", delete=False) as tmp:
-        tmp_output = Path(tmp.name)
+    err_color = _use_color(sys.stderr)
+    out_tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
+    err_tty = bool(getattr(sys.stderr, "isatty", lambda: False)())
+    show_spinner = not args.quiet and not args.verbose and err_tty and not args.dry_run
 
-    cmd: list[str] = [codex_bin or "codex"]
-    if not args.no_search:
-        cmd.append("--search")
-    cmd.extend(
-        [
-            "exec",
-            "--ephemeral",
-            "--skip-git-repo-check",
-            "-s",
-            "read-only",
-            "-c",
-            'approval_policy="never"',
-            "-C",
-            str(ROOT_DIR),
-            "-o",
-            str(tmp_output),
-        ]
+    t0 = time.monotonic()
+    spinner = _Spinner(
+        f"Fetching SEC filings & market data for {_style(stock, '1', '97', enabled=err_color)}...",
+        enabled=show_spinner,
     )
-    if args.model:
-        cmd.extend(["-m", args.model])
-    cmd.append("-")
+    if not args.quiet and not args.dry_run:
+        if show_spinner:
+            spinner.start()
+        else:
+            print(f"GlassStreet: fetching fundamentals & evaluating {stock}...", file=sys.stderr)
+
+    # Stage 1: Fetch verified SEC EDGAR XBRL + Yahoo Finance live data.
+    dossier: dict[str, Any] = {"query": stock, "ticker": stock.upper(), "company_name": stock, "market": {}, "sec": {}, "ratios": {}}
+    if not args.no_data:
+        try:
+            dossier = fetch_company_dossier(stock)
+        except Exception as exc:
+            if args.verbose:
+                print(f"warning: fundamentals fetch failed: {exc}", file=sys.stderr)
+    dossier_md = format_dossier_markdown(dossier)
+
+    agent_instructions = prompt_path.read_text(encoding="utf-8")
 
     if args.dry_run:
-        print("# Command:", " ".join(cmd))
+        cio_prompt = build_cio_prompt(
+            agent_instructions,
+            stock,
+            dossier_md,
+            cambridge_lens=args.cambridge,
+            extra_context=args.context,
+        )
+        print("# Mode:", "fast (1-pass + SEC + Monte Carlo)" if args.fast else "full (SEC + parallel Bull/Bear + CIO + Monte Carlo)")
+        print(f"# Model: {args.model} (reasoning={args.reasoning})")
         if save_path:
             print("# Would save report to:", save_path)
         if plot_path:
             print("# Would save 5-year plot to:", plot_path)
         if html_path:
             print("# Would save browser HTML to:", html_path)
-        print("\n" + full_prompt)
-        tmp_output.unlink(missing_ok=True)
+        print("\n" + cio_prompt)
         return 0
 
-    scenario_tag = "zero-privacy scenario"
-    err_color = _use_color(sys.stderr)
-    out_tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
-    err_tty = bool(getattr(sys.stderr, "isatty", lambda: False)())
+    enable_search = not args.no_search
+    bull_memo: str | None = None
+    bear_memo: str | None = None
 
-    spinner = _Spinner(
-        f"Evaluating {_style(stock, '1', '97', enabled=err_color)} ({scenario_tag})...",
-        enabled=not args.quiet and not args.verbose and err_tty,
+    # Stage 2: Parallel Adversarial Bull vs. Bear Red-Team (unless --fast).
+    if not args.fast and BULL_PROMPT_PATH.is_file() and BEAR_PROMPT_PATH.is_file():
+        spinner.set_label(f"Running Bull vs. Bear red-team on {_style(stock, '1', '97', enabled=err_color)}...")
+        bull_prompt = build_analyst_prompt(BULL_PROMPT_PATH.read_text(encoding="utf-8"), stock, dossier_md)
+        bear_prompt = build_analyst_prompt(BEAR_PROMPT_PATH.read_text(encoding="utf-8"), stock, dossier_md)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_bull = pool.submit(
+                _run_codex_prompt,
+                codex_bin or "codex",
+                bull_prompt,
+                model=args.model,
+                reasoning_effort=args.reasoning,
+                enable_search=enable_search,
+                verbose=args.verbose and not args.quiet,
+            )
+            f_bear = pool.submit(
+                _run_codex_prompt,
+                codex_bin or "codex",
+                bear_prompt,
+                model=args.model,
+                reasoning_effort=args.reasoning,
+                enable_search=enable_search,
+                verbose=args.verbose and not args.quiet,
+            )
+            rc_bull, out_bull, err_bull = f_bull.result()
+            rc_bear, out_bear, err_bear = f_bear.result()
+
+        if rc_bull == 0 and out_bull:
+            bull_memo = out_bull
+        elif args.verbose and err_bull:
+            print(f"warning: bull analyst failed ({rc_bull}): {err_bull}", file=sys.stderr)
+        if rc_bear == 0 and out_bear:
+            bear_memo = out_bear
+        elif args.verbose and err_bear:
+            print(f"warning: bear analyst failed ({rc_bear}): {err_bear}", file=sys.stderr)
+
+    # Stage 3: CIO Synthesis & Calibration.
+    spinner.set_label(f"Synthesizing valuation model for {_style(stock, '1', '97', enabled=err_color)}...")
+    cio_prompt = build_cio_prompt(
+        agent_instructions,
+        stock,
+        dossier_md,
+        bull_memo=bull_memo,
+        bear_memo=bear_memo,
+        cambridge_lens=args.cambridge,
+        extra_context=args.context,
     )
-    t0 = time.monotonic()
-    if not args.quiet:
-        if spinner._enabled:
-            spinner.start()
-        else:
-            print(f"GlassStreet: evaluating {stock} ({scenario_tag})...", file=sys.stderr)
+    rc, report, captured_err = _run_codex_prompt(
+        codex_bin or "codex",
+        cio_prompt,
+        model=args.model,
+        reasoning_effort=args.reasoning,
+        enable_search=enable_search,
+        verbose=args.verbose and not args.quiet,
+    )
 
-    try:
-        if args.verbose and not args.quiet:
-            proc = subprocess.run(
-                cmd,
-                input=full_prompt,
-                text=True,
-                stdout=sys.stderr,
-                stderr=sys.stderr,
-                check=False,
-            )
-            captured_err = ""
-        else:
-            proc = subprocess.run(
-                cmd,
-                input=full_prompt,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                check=False,
-            )
-            captured_err = (proc.stderr or proc.stdout or "").strip()
-
-        elapsed = spinner.stop() or (time.monotonic() - t0)
-
-        if proc.returncode != 0:
-            if captured_err:
-                print(captured_err, file=sys.stderr)
-            print(
-                f"error: evaluation failed (exit code {proc.returncode})",
-                file=sys.stderr,
-            )
-            return proc.returncode
-
-        report = tmp_output.read_text(encoding="utf-8").strip()
-        if not report:
-            print("error: evaluation completed with an empty report.", file=sys.stderr)
-            return 1
-
-        rendered_plot: Path | None = None
-        if plot_path is not None:
-            trajectory = extract_trajectory(report)
-            if trajectory is not None:
-                try:
-                    rendered_plot = render_plot(trajectory, plot_path)
-                except Exception as exc:
-                    print(f"warning: failed to render plot: {exc}", file=sys.stderr)
-            else:
-                print(
-                    "warning: no glass-street-trajectory JSON block found; skipping plot.",
-                    file=sys.stderr,
-                )
-
-        report_to_save = report
-        if save_path is not None:
-            if rendered_plot is not None:
-                try:
-                    rel_plot = rendered_plot.relative_to(save_path.parent)
-                    img_ref = f"./{rel_plot.as_posix()}"
-                except ValueError:
-                    img_ref = str(rendered_plot)
-                lines = report.splitlines()
-                if lines and lines[0].startswith("# "):
-                    lines.insert(1, f"\n![5-Year Zero-Privacy Stock Trajectory]({img_ref})")
-                    report_to_save = "\n".join(lines)
-                else:
-                    report_to_save = f"![5-Year Zero-Privacy Stock Trajectory]({img_ref})\n\n{report}"
-            save_path.parent.mkdir(parents=True, exist_ok=True)
-            save_path.write_text(report_to_save + "\n", encoding="utf-8")
-
-        rendered_html: Path | None = None
-        if html_path is not None:
+    # Stage 4: Deterministic EV->Equity Leverage + 1,000-Path Monte Carlo Engine.
+    if rc == 0 and report:
+        spinner.set_label(f"Running 1,000-path Monte Carlo for {_style(stock, '1', '97', enabled=err_color)}...")
+        model_spec = extract_model_spec(report)
+        if model_spec is not None:
             try:
-                rendered_html = render_html_report(report, html_path, png_path=rendered_plot)
+                engine_res = run_valuation_engine(model_spec, dossier, n_sims=1000)
+                report = reconcile_report_markdown(report, engine_res, dossier)
             except Exception as exc:
-                print(f"warning: failed to render HTML report: {exc}", file=sys.stderr)
+                print(f"warning: valuation engine failed, using raw output: {exc}", file=sys.stderr)
 
-        if out_tty:
-            print(_format_terminal_report(report, color=_use_color(sys.stdout)))
+    elapsed = spinner.stop() or (time.monotonic() - t0)
+
+    if rc != 0:
+        if captured_err:
+            print(captured_err, file=sys.stderr)
+        print(f"error: evaluation failed (exit code {rc})", file=sys.stderr)
+        return rc
+
+    if not report:
+        print("error: evaluation completed with an empty report.", file=sys.stderr)
+        return 1
+
+    rendered_plot: Path | None = None
+    if plot_path is not None:
+        trajectory = extract_trajectory(report)
+        if trajectory is not None:
+            try:
+                rendered_plot = render_plot(trajectory, plot_path)
+            except Exception as exc:
+                print(f"warning: failed to render plot: {exc}", file=sys.stderr)
         else:
-            print(report)
+            print("warning: no trajectory data found; skipping plot.", file=sys.stderr)
 
-        if not args.quiet:
-            check = _style("✓", "1", "92", enabled=err_color)
-            header = f"\n{check} {_style(f'Evaluated {stock} in {elapsed:.1f}s', '1', enabled=err_color)}"
-            print(header, file=sys.stderr)
-            if rendered_html is not None:
-                print(f"  {_style('HTML', '1', '36', enabled=err_color)}  {rendered_html}", file=sys.stderr)
-            if rendered_plot is not None:
-                print(f"  {_style('Plot', '1', '36', enabled=err_color)}  {rendered_plot}", file=sys.stderr)
-            if save_path is not None:
-                print(f"  {_style('MD  ', '1', '36', enabled=err_color)}  {save_path}", file=sys.stderr)
-            if rendered_html is not None and not args.open_report:
-                print(f"  {_style('View:', '2', enabled=err_color)} open {rendered_html}", file=sys.stderr)
+    report_to_save = report
+    if save_path is not None:
+        if rendered_plot is not None:
+            try:
+                rel_plot = rendered_plot.relative_to(save_path.parent)
+                img_ref = f"./{rel_plot.as_posix()}"
+            except ValueError:
+                img_ref = str(rendered_plot)
+            lines = report.splitlines()
+            if lines and lines[0].startswith("# "):
+                lines.insert(1, f"\n![5-Year Zero-Privacy Stock Trajectory]({img_ref})")
+                report_to_save = "\n".join(lines)
+            else:
+                report_to_save = f"![5-Year Zero-Privacy Stock Trajectory]({img_ref})\n\n{report}"
+        save_path.parent.mkdir(parents=True, exist_ok=True)
+        save_path.write_text(report_to_save + "\n", encoding="utf-8")
 
-        if args.open_report:
-            target = rendered_html or rendered_plot
-            opener = shutil.which("open") or shutil.which("xdg-open")
-            if target is not None and opener:
-                subprocess.Popen([opener, str(target)])
+    rendered_html: Path | None = None
+    if html_path is not None:
+        try:
+            rendered_html = render_html_report(report, html_path, png_path=rendered_plot)
+        except Exception as exc:
+            print(f"warning: failed to render HTML report: {exc}", file=sys.stderr)
 
-        return 0
-    finally:
-        tmp_output.unlink(missing_ok=True)
+    if out_tty:
+        print(_format_terminal_report(report, color=_use_color(sys.stdout)))
+    else:
+        print(report)
+
+    if not args.quiet:
+        check = _style("✓", "1", "92", enabled=err_color)
+        mode_tag = "fast" if args.fast else "Bull/Bear + Monte Carlo"
+        header = f"\n{check} {_style(f'Evaluated {stock} in {elapsed:.1f}s', '1', enabled=err_color)} {_style(f'({mode_tag})', '2', enabled=err_color)}"
+        print(header, file=sys.stderr)
+        if rendered_html is not None:
+            print(f"  {_style('HTML', '1', '36', enabled=err_color)}  {rendered_html}", file=sys.stderr)
+        if rendered_plot is not None:
+            print(f"  {_style('Plot', '1', '36', enabled=err_color)}  {rendered_plot}", file=sys.stderr)
+        if save_path is not None:
+            print(f"  {_style('MD  ', '1', '36', enabled=err_color)}  {save_path}", file=sys.stderr)
+        if rendered_html is not None and not args.open_report:
+            print(f"  {_style('View:', '2', enabled=err_color)} open {rendered_html}", file=sys.stderr)
+
+    if args.open_report:
+        target = rendered_html or rendered_plot
+        opener = shutil.which("open") or shutil.which("xdg-open")
+        if target is not None and opener:
+            subprocess.Popen([opener, str(target)])
+
+    return 0
 
 
 if __name__ == "__main__":
