@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""GlassStreet CLI — Evaluate any stock under the Zero-Privacy scenario via Codex."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent
+DEFAULT_PROMPT_PATH = ROOT_DIR / "agent.md"
+REPORTS_DIR = ROOT_DIR / "reports"
+
+
+def slugify(value: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", value.strip()).strip("-").lower()
+    return slug[:60] or "stock"
+
+
+def build_prompt(
+    agent_instructions: str,
+    stock: str,
+    *,
+    zk_focus: bool = False,
+    cambridge_lens: bool = False,
+    extra_context: str | None = None,
+) -> str:
+    today = dt.date.today().isoformat()
+    modifiers: list[str] = []
+    if zk_focus:
+        modifiers.append(
+            "- **Scenario Modifier (ZK Legalized):** Assume selective Zero-Knowledge proofs "
+            "(ZK solvency, ZK risk-blinding, ZK credentials, ZK pre-filing timestamps) are rapidly "
+            "deployed within 12–24 months. Weight the Year-5 Equilibrium heavily on post-ZK dynamics."
+        )
+    if cambridge_lens:
+        modifiers.append(
+            "- **Local Lens (Cambridge, MA / Kendall Square):** Highlight concrete second-order "
+            "impacts on Cambridge/Boston biotech, MIT/Harvard research, VC stealth startups, "
+            "housing, or local talent markets where relevant."
+        )
+    if extra_context:
+        modifiers.append(f"- **User Context:** {extra_context}")
+
+    modifier_block = ""
+    if modifiers:
+        modifier_block = "\n## Additional Run Modifiers\n" + "\n".join(modifiers) + "\n"
+
+    return (
+        f"{agent_instructions.strip()}\n\n"
+        "---\n\n"
+        f"## Target Stock / Company to Evaluate\n"
+        f"- **Target:** {stock}\n"
+        f"- **Evaluation Date:** {today}\n"
+        f"{modifier_block}\n"
+        "Follow the exact required Markdown report format above. "
+        "Output ONLY the final Markdown report."
+    )
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="glass-street",
+        description="Evaluate a stock's future under the Zero-Privacy scenario using Codex + agent.md.",
+    )
+    parser.add_argument(
+        "stock",
+        nargs="+",
+        help="Stock ticker or company name (e.g. UNH, TSM, 'Moderna (MRNA)', 'Stripe private').",
+    )
+    parser.add_argument(
+        "-m",
+        "--model",
+        help="Optional Codex model override (defaults to your Codex config).",
+    )
+    parser.add_argument(
+        "--prompt",
+        type=Path,
+        default=DEFAULT_PROMPT_PATH,
+        help=f"Path to agent prompt markdown file (default: {DEFAULT_PROMPT_PATH.name}).",
+    )
+    parser.add_argument(
+        "--zk",
+        action="store_true",
+        help="Emphasize the 'Selective ZK-Proofs Legalized' scenario variant.",
+    )
+    parser.add_argument(
+        "--cambridge",
+        action="store_true",
+        help="Include a Cambridge, MA / Kendall Square ecosystem lens.",
+    )
+    parser.add_argument(
+        "--context",
+        help="Optional extra scenario note or hypothesis to test for this stock.",
+    )
+    parser.add_argument(
+        "--no-search",
+        action="store_true",
+        help="Disable Codex live web search (--search is enabled by default).",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="Write the final Markdown report to this exact file path.",
+    )
+    parser.add_argument(
+        "--no-save",
+        action="store_true",
+        help="Do not save the report into ./reports/.",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Stream full Codex execution logs to stderr.",
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="Suppress status lines on stderr and print only the final Markdown report.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the codex command and assembled prompt without executing Codex.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv if argv is not None else sys.argv[1:])
+    stock = " ".join(args.stock).strip()
+
+    prompt_path: Path = args.prompt.expanduser().resolve()
+    if not prompt_path.is_file():
+        print(f"error: prompt file not found: {prompt_path}", file=sys.stderr)
+        return 1
+
+    codex_bin = shutil.which("codex")
+    if not codex_bin and not args.dry_run:
+        print("error: 'codex' CLI not found on PATH.", file=sys.stderr)
+        return 1
+
+    agent_instructions = prompt_path.read_text(encoding="utf-8")
+    full_prompt = build_prompt(
+        agent_instructions,
+        stock,
+        zk_focus=args.zk,
+        cambridge_lens=args.cambridge,
+        extra_context=args.context,
+    )
+
+    save_path: Path | None = None
+    if args.output is not None:
+        save_path = args.output.expanduser().resolve()
+    elif not args.no_save:
+        timestamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        suffix = "-zk" if args.zk else ""
+        save_path = REPORTS_DIR / f"{slugify(stock)}{suffix}-{timestamp}.md"
+
+    with tempfile.NamedTemporaryFile(prefix="glass-street-", suffix=".md", delete=False) as tmp:
+        tmp_output = Path(tmp.name)
+
+    cmd: list[str] = [codex_bin or "codex"]
+    if not args.no_search:
+        cmd.append("--search")
+    cmd.extend(
+        [
+            "exec",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "-s",
+            "read-only",
+            "-c",
+            'approval_policy="never"',
+            "-C",
+            str(ROOT_DIR),
+            "-o",
+            str(tmp_output),
+        ]
+    )
+    if args.model:
+        cmd.extend(["-m", args.model])
+    cmd.append("-")
+
+    if args.dry_run:
+        print("# Command:", " ".join(cmd))
+        if save_path:
+            print("# Would save to:", save_path)
+        print("\n" + full_prompt)
+        tmp_output.unlink(missing_ok=True)
+        return 0
+
+    if not args.quiet:
+        print(f"[glass-street] Evaluating '{stock}' via Codex...", file=sys.stderr)
+
+    try:
+        if args.verbose and not args.quiet:
+            proc = subprocess.run(
+                cmd,
+                input=full_prompt,
+                text=True,
+                stdout=sys.stderr,
+                stderr=sys.stderr,
+                check=False,
+            )
+            captured_err = ""
+        else:
+            proc = subprocess.run(
+                cmd,
+                input=full_prompt,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+            captured_err = (proc.stderr or proc.stdout or "").strip()
+
+        if proc.returncode != 0:
+            if captured_err:
+                print(captured_err, file=sys.stderr)
+            print(
+                f"error: codex exited with code {proc.returncode}",
+                file=sys.stderr,
+            )
+            return proc.returncode
+
+        report = tmp_output.read_text(encoding="utf-8").strip()
+        if not report:
+            print("error: codex completed but produced an empty report.", file=sys.stderr)
+            return 1
+
+        if save_path is not None:
+            save_path.parent.mkdir(parents=True, exist_ok=True)
+            save_path.write_text(report + "\n", encoding="utf-8")
+            if not args.quiet:
+                print(f"[glass-street] Saved report to {save_path}", file=sys.stderr)
+
+        print(report)
+        return 0
+    finally:
+        tmp_output.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
