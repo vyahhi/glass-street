@@ -236,6 +236,17 @@ def _parse_bullet_pairs(lines: list[str]) -> list[tuple[str, str]]:
     return pairs
 
 
+def _clean_latex_math(expr: str) -> str:
+    """Convert simple LaTeX display math into clean readable Unicode."""
+    s = expr.strip()
+    s = re.sub(r"\\text\{([^}]*)\}", r"\1", s)
+    s = s.replace(r"\approx", "≈").replace(r"\times", "×").replace(r"\cdot", "·")
+    s = s.replace(r"\le", "≤").replace(r"\ge", "≥").replace(r"\neq", "≠")
+    s = s.replace(r"\$", "$").replace(r"\%", "%").replace(r"\,", " ")
+    s = re.sub(r"\s+", " ", s)
+    return s.strip()
+
+
 def _render_blocks(lines: list[str]) -> str:
     out: list[str] = []
     i = 0
@@ -257,6 +268,24 @@ def _render_blocks(lines: list[str]) -> str:
                 i += 1
             i += 1
             out.append(f"<pre><code>{html.escape(chr(10).join(code_lines))}</code></pre>")
+            continue
+
+        # Display LaTeX math block \[ ... \]
+        if stripped == r"\[" or stripped.startswith(r"\["):
+            math_lines: list[str] = []
+            if stripped != r"\[":
+                math_lines.append(stripped[2:])
+            i += 1
+            while i < n and not lines[i].strip().endswith(r"\]"):
+                math_lines.append(lines[i].strip())
+                i += 1
+            if i < n:
+                tail = lines[i].strip()[:-2].strip()
+                if tail:
+                    math_lines.append(tail)
+                i += 1
+            cleaned_math = _clean_latex_math(" ".join(math_lines))
+            out.append(f'<div class="math-block"><code>{html.escape(cleaned_math)}</code></div>')
             continue
 
         if stripped.startswith("### "):
@@ -324,6 +353,7 @@ def _is_deep_dive_heading(heading: str) -> bool:
         or "trajectory" in low
         or "3-phase" in low
         or "counter-thesis" in low
+        or "formal reasoning" in low
     )
 
 
@@ -433,6 +463,17 @@ def _render_section_card(heading: str, sec_lines: list[str]) -> str:
         return (
             f'<section class="card counter-card">'
             f'<div class="card-kicker counter-kicker">STEELMAN OBJECTION</div>'
+            f'<h2>{html.escape(display_heading)}</h2>'
+            f'{inner}'
+            f'</section>'
+        )
+
+    # 7. Formal Reasoning & Proof of Prediction -> structured proof card at bottom.
+    if "formal reasoning" in low:
+        inner = _render_blocks(sec_lines)
+        return (
+            f'<section class="card proof-card">'
+            f'<div class="card-kicker proof-kicker">FORMAL ARGUMENT &amp; AUDIT TRAIL</div>'
             f'<h2>{html.escape(display_heading)}</h2>'
             f'{inner}'
             f'</section>'
@@ -769,6 +810,35 @@ def render_html_report(
       background: linear-gradient(95deg, rgba(245, 158, 11, 0.07) 0%, var(--surface) 45%);
     }}
     .counter-kicker {{ color: var(--amber); }}
+    .proof-card {{
+      border-left: 4px solid #818cf8;
+      background: linear-gradient(95deg, rgba(129, 140, 248, 0.08) 0%, var(--surface) 42%);
+    }}
+    .proof-kicker {{ color: #a5b4fc; }}
+    .proof-card ul {{ list-style: none; padding-left: 0; }}
+    .proof-card li {{
+      padding: 11px 14px;
+      margin-bottom: 10px;
+      background: rgba(15, 23, 42, 0.62);
+      border: 1px solid rgba(51, 65, 85, 0.6);
+      border-radius: 9px;
+      line-height: 1.58;
+    }}
+    .proof-card li:last-child {{ margin-bottom: 0; }}
+    .math-block {{
+      margin: 10px 0 12px;
+      padding: 10px 14px;
+      background: #090e17;
+      border: 1px solid rgba(129, 140, 248, 0.35);
+      border-radius: 8px;
+      overflow-x: auto;
+    }}
+    .math-block code {{
+      background: transparent;
+      padding: 0;
+      font-size: 13.5px;
+      color: #e0e7ff;
+    }}
     p {{ margin: 0 0 11px; color: #cbd5e1; font-size: 14.8px; }}
     p:last-child {{ margin-bottom: 0; }}
     ul, ol {{

@@ -140,6 +140,14 @@ Produce a crisp, high-signal report using **exact section headings in this exact
 ## Deep Dive: Strongest Counter-Thesis
 - Concise, steelmanned objection explaining how this verdict could be wrong (citing which empirical force could dominate the other way).
 
+## Deep Dive: Formal Reasoning & Proof of Prediction
+Provide a rigorous, structured justification of the prediction so any economist or investor can audit every link in the argument (write any formulas in clean plain-text/Unicode inside inline code like `E' = $360.04B × 1.02 − $161.39B = $205.76B` — never raw LaTeX `\[ ... \]` or `\text{...}`):
+- **Premises & Verified Inputs:** List the core scenario axioms and exact verified SEC/market facts (`Revenue`, margins, `PP&E/Assets`, `R&D/Rev`, leverage, valuation multiples) anchoring the call.
+- **Deductive Causal Chain (Lemmas 1–4):** Walk step-by-step from *Premise + Filing Fact + Published Paper* → *Segment Revenue/Margin/Multiple Mechanism* → *Balance-Sheet Equity Effect*. State explicitly why each link holds and why alternative interpretations are weaker.
+- **Bull vs. Bear Adjudication:** Explicitly name the single strongest Bull argument and single strongest Bear argument, and prove quantitatively why one outweighs the other on Enterprise Value.
+- **Break-Even & Falsifiability Conditions:** State the exact numerical parameter shift (margin, revenue, or multiple threshold) required to flip the verdict—making the prediction falsifiable rather than hand-wavy.
+- **Formal Conclusion:** 2–3 tight sentences synthesizing why the central P50 trajectory and verdict follow logically from the lemmas above.
+
 ## Quantitative Model Parameters
 Include a single valid JSON block tagged `glass-street-model` with your calibrated segment parameters. The deterministic Python valuation & Monte Carlo engine will use this block (plus the verified SEC balance sheet and live share price) to compute the exact Valuation Bridge and 5-year P10/P50/P90 trajectory.
 
