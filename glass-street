@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 from plot_trajectory import extract_trajectory, render_plot
@@ -18,6 +21,103 @@ from render_html import render_html_report
 ROOT_DIR = Path(__file__).resolve().parent
 DEFAULT_PROMPT_PATH = ROOT_DIR / "agent.md"
 REPORTS_DIR = ROOT_DIR / "reports"
+
+
+def _use_color(stream) -> bool:
+    return bool(getattr(stream, "isatty", lambda: False)()) and not os.environ.get("NO_COLOR")
+
+
+def _style(text: str, *codes: str, enabled: bool) -> str:
+    if not enabled or not codes:
+        return text
+    return f"\033[{';'.join(codes)}m{text}\033[0m"
+
+
+def _format_terminal_report(report: str, *, color: bool) -> str:
+    """Cleanly format the Markdown report for interactive terminal reading."""
+    # Strip the raw JSON trajectory block from interactive stdout (still saved in .md & .html).
+    trimmed = re.sub(
+        r"\n##\s+5-Year Trajectory Data.*$",
+        "",
+        report,
+        flags=re.DOTALL | re.IGNORECASE,
+    ).strip()
+    if not color:
+        return trimmed
+
+    out_lines: list[str] = []
+    for line in trimmed.splitlines():
+        if line.startswith("# "):
+            out_lines.append(_style(line[2:].strip(), "1", "97", enabled=True))
+            out_lines.append(_style("─" * min(72, len(line) - 2), "2", "36", enabled=True))
+        elif line.startswith("## "):
+            heading = line[3:].strip()
+            out_lines.append(_style(heading.upper(), "1", "36", enabled=True))
+        elif line.startswith("> "):
+            quote = line[2:].strip()
+            out_lines.append(_style(f"▎ {quote}", "1", "97", enabled=True))
+        else:
+            # Colorize verdict tokens & bold labels gently.
+            styled = re.sub(
+                r"`(STRONG LONG|LONG)`",
+                lambda m: _style(f" {m.group(1)} ", "1", "92", enabled=True),
+                line,
+            )
+            styled = re.sub(
+                r"`(EXTINCTION SHORT|SHORT)`",
+                lambda m: _style(f" {m.group(1)} ", "1", "91", enabled=True),
+                styled,
+            )
+            styled = re.sub(
+                r"`(NEUTRAL)`",
+                lambda m: _style(f" {m.group(1)} ", "1", "93", enabled=True),
+                styled,
+            )
+            styled = re.sub(
+                r"\*\*([^*]+)\*\*",
+                lambda m: _style(m.group(1), "1", "97", enabled=True),
+                styled,
+            )
+            out_lines.append(styled)
+    return "\n".join(out_lines)
+
+
+class _Spinner:
+    FRAMES = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+
+    def __init__(self, label: str, *, enabled: bool) -> None:
+        self._label = label
+        self._enabled = enabled
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._start = time.monotonic()
+
+    def start(self) -> None:
+        if not self._enabled:
+            return
+        self._start = time.monotonic()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        color = _use_color(sys.stderr)
+        idx = 0
+        while not self._stop.wait(0.1):
+            elapsed = time.monotonic() - self._start
+            frame = _style(self.FRAMES[idx % len(self.FRAMES)], "36", enabled=color)
+            msg = f"\r{frame} {self._label} {_style(f'{elapsed:.1f}s', '2', enabled=color)}   "
+            sys.stderr.write(msg)
+            sys.stderr.flush()
+            idx += 1
+
+    def stop(self) -> float:
+        elapsed = time.monotonic() - self._start
+        if self._enabled and self._thread is not None:
+            self._stop.set()
+            self._thread.join(timeout=0.5)
+            sys.stderr.write("\r" + " " * (len(self._label) + 20) + "\r")
+            sys.stderr.flush()
+        return elapsed
 
 
 def slugify(value: str) -> str:
@@ -251,8 +351,21 @@ def main(argv: list[str] | None = None) -> int:
         tmp_output.unlink(missing_ok=True)
         return 0
 
+    scenario_tag = "zero-privacy + ZK scenario" if args.zk else "zero-privacy scenario"
+    err_color = _use_color(sys.stderr)
+    out_tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
+    err_tty = bool(getattr(sys.stderr, "isatty", lambda: False)())
+
+    spinner = _Spinner(
+        f"Evaluating {_style(stock, '1', '97', enabled=err_color)} ({scenario_tag})...",
+        enabled=not args.quiet and not args.verbose and err_tty,
+    )
+    t0 = time.monotonic()
     if not args.quiet:
-        print(f"[glass-street] Evaluating '{stock}' via Codex...", file=sys.stderr)
+        if spinner._enabled:
+            spinner.start()
+        else:
+            print(f"GlassStreet: evaluating {stock} ({scenario_tag})...", file=sys.stderr)
 
     try:
         if args.verbose and not args.quiet:
@@ -276,18 +389,20 @@ def main(argv: list[str] | None = None) -> int:
             )
             captured_err = (proc.stderr or proc.stdout or "").strip()
 
+        elapsed = spinner.stop() or (time.monotonic() - t0)
+
         if proc.returncode != 0:
             if captured_err:
                 print(captured_err, file=sys.stderr)
             print(
-                f"error: codex exited with code {proc.returncode}",
+                f"error: evaluation failed (exit code {proc.returncode})",
                 file=sys.stderr,
             )
             return proc.returncode
 
         report = tmp_output.read_text(encoding="utf-8").strip()
         if not report:
-            print("error: codex completed but produced an empty report.", file=sys.stderr)
+            print("error: evaluation completed with an empty report.", file=sys.stderr)
             return 1
 
         rendered_plot: Path | None = None
@@ -296,13 +411,11 @@ def main(argv: list[str] | None = None) -> int:
             if trajectory is not None:
                 try:
                     rendered_plot = render_plot(trajectory, plot_path)
-                    if not args.quiet:
-                        print(f"[glass-street] Saved 5-year plot to {rendered_plot}", file=sys.stderr)
                 except Exception as exc:
-                    print(f"[glass-street] warning: failed to render plot: {exc}", file=sys.stderr)
+                    print(f"warning: failed to render plot: {exc}", file=sys.stderr)
             else:
                 print(
-                    "[glass-street] warning: no glass-street-trajectory JSON block found; skipping plot.",
+                    "warning: no glass-street-trajectory JSON block found; skipping plot.",
                     file=sys.stderr,
                 )
 
@@ -322,17 +435,31 @@ def main(argv: list[str] | None = None) -> int:
                     report_to_save = f"![5-Year Zero-Privacy Stock Trajectory]({img_ref})\n\n{report}"
             save_path.parent.mkdir(parents=True, exist_ok=True)
             save_path.write_text(report_to_save + "\n", encoding="utf-8")
-            if not args.quiet:
-                print(f"[glass-street] Saved report to {save_path}", file=sys.stderr)
 
         rendered_html: Path | None = None
         if html_path is not None:
             try:
                 rendered_html = render_html_report(report, html_path, png_path=rendered_plot)
-                if not args.quiet:
-                    print(f"[glass-street] Saved HTML report to {rendered_html}", file=sys.stderr)
             except Exception as exc:
-                print(f"[glass-street] warning: failed to render HTML report: {exc}", file=sys.stderr)
+                print(f"warning: failed to render HTML report: {exc}", file=sys.stderr)
+
+        if out_tty:
+            print(_format_terminal_report(report, color=_use_color(sys.stdout)))
+        else:
+            print(report)
+
+        if not args.quiet:
+            check = _style("✓", "1", "92", enabled=err_color)
+            header = f"\n{check} {_style(f'Evaluated {stock} in {elapsed:.1f}s', '1', enabled=err_color)}"
+            print(header, file=sys.stderr)
+            if rendered_html is not None:
+                print(f"  {_style('HTML', '1', '36', enabled=err_color)}  {rendered_html}", file=sys.stderr)
+            if rendered_plot is not None:
+                print(f"  {_style('Plot', '1', '36', enabled=err_color)}  {rendered_plot}", file=sys.stderr)
+            if save_path is not None:
+                print(f"  {_style('MD  ', '1', '36', enabled=err_color)}  {save_path}", file=sys.stderr)
+            if rendered_html is not None and not args.open_report:
+                print(f"  {_style('View:', '2', enabled=err_color)} open {rendered_html}", file=sys.stderr)
 
         if args.open_report:
             target = rendered_html or rendered_plot
@@ -340,7 +467,6 @@ def main(argv: list[str] | None = None) -> int:
             if target is not None and opener:
                 subprocess.Popen([opener, str(target)])
 
-        print(report)
         return 0
     finally:
         tmp_output.unlink(missing_ok=True)

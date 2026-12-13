@@ -17,15 +17,14 @@ from plot_trajectory import extract_trajectory
 def _verdict_palette(verdict: str) -> tuple[str, str, str]:
     v = verdict.upper()
     if "LONG" in v:
-        return "#10b981", "rgba(16, 185, 129, 0.14)", "rgba(16, 185, 129, 0.45)"
+        return "#10b981", "rgba(16, 185, 129, 0.13)", "rgba(16, 185, 129, 0.48)"
     if "SHORT" in v:
-        return "#f43f5e", "rgba(244, 63, 94, 0.14)", "rgba(244, 63, 94, 0.45)"
-    return "#f59e0b", "rgba(245, 158, 11, 0.14)", "rgba(245, 158, 11, 0.45)"
+        return "#f43f5e", "rgba(244, 63, 94, 0.13)", "rgba(244, 63, 94, 0.48)"
+    return "#f59e0b", "rgba(245, 158, 11, 0.13)", "rgba(245, 158, 11, 0.48)"
 
 
 def _format_inline(text: str) -> str:
     """Convert inline Markdown (links, code, bold, italic) to safe HTML."""
-    # Preserve inline code first via placeholders.
     code_spans: list[str] = []
 
     def _stash_code(m: re.Match[str]) -> str:
@@ -34,7 +33,6 @@ def _format_inline(text: str) -> str:
 
     text = re.sub(r"`([^`]+)`", _stash_code, text)
 
-    # Preserve links.
     links: list[str] = []
 
     def _stash_link(m: re.Match[str]) -> str:
@@ -117,83 +115,123 @@ def _render_table_html(headers: list[str], rows: list[list[str]]) -> str:
     return f'<div class="table-wrap"><table class="{cls}"><thead><tr>{thead}</tr></thead><tbody>{"".join(body_rows)}</tbody></table></div>'
 
 
-def _extract_header_meta(markdown: str) -> tuple[str, dict[str, str], str]:
-    """Extract H1 title and top KPI metric table, returning (title, metrics, remaining_md)."""
-    lines = markdown.splitlines()
-    title = "GlassStreet Report"
-    start_idx = 0
-    for i, line in enumerate(lines):
-        if line.startswith("# "):
-            title = line[2:].strip()
-            start_idx = i + 1
-            break
-
-    # Skip blank lines and any embedded markdown image right after H1.
-    i = start_idx
-    while i < len(lines) and (not lines[i].strip() or lines[i].strip().startswith("![")):
-        i += 1
-
-    metrics: dict[str, str] = {}
-    if i + 2 < len(lines) and lines[i].lstrip().startswith("|") and re.match(r"^\s*\|[\s:\-|]+\|\s*$", lines[i + 1]):
-        j = i + 2
-        while j < len(lines) and lines[j].lstrip().startswith("|"):
-            j += 1
-        headers, rows = _parse_table(lines[i:j])
-        if len(headers) == 2 and "metric" in headers[0].lower():
-            for r in rows:
-                if len(r) >= 2:
-                    key = re.sub(r"\*+", "", r[0]).strip()
-                    val = re.sub(r"`|\*+", "", r[1]).strip()
-                    metrics[key] = val
-            remaining = "\n".join(lines[j:])
-            return title, metrics, remaining
-
-    return title, metrics, "\n".join(lines[start_idx:])
+def _normalize_metric_key(raw: str) -> str:
+    low = raw.strip().lower()
+    mapping = {
+        "verdict": "Verdict",
+        "day-1 shock": "Day-1 Shock",
+        "year-1": "Year-1",
+        "year-1 transition": "Year-1",
+        "year-5": "Year-5",
+        "year-5 equilibrium": "Year-5",
+        "zk patch (yr 5)": "ZK Patch (Yr 5)",
+        "zk-patch counterfactual (yr 5)": "ZK Patch (Yr 5)",
+        "confidence": "Confidence",
+        "primary moat": "Primary Moat",
+        "primary moat type": "Primary Moat",
+    }
+    return mapping.get(low, raw.strip())
 
 
-def _markdown_to_sections_html(md_body: str) -> str:
-    """Convert remaining Markdown sections into clean card-grouped HTML."""
-    # Remove the raw trajectory JSON section (we render it interactively + in a collapsible drawer).
-    md_body = re.sub(
+def _split_document(markdown: str) -> tuple[str, str | None, dict[str, str], list[tuple[str, list[str]]]]:
+    """Parse report into (title, one_line_thesis, normalized_metrics, ordered_h2_sections)."""
+    # Strip raw trajectory section before parsing prose sections.
+    cleaned = re.sub(
         r"\n##\s+5-Year Trajectory Data.*$",
         "",
-        md_body,
+        markdown,
         flags=re.DOTALL | re.IGNORECASE,
     )
-    # Also strip any standalone trajectory json fenced blocks if heading differed.
-    md_body = re.sub(
+    cleaned = re.sub(
         r"```json\s+glass-street-trajectory\s*\n.*?```",
         "",
-        md_body,
+        cleaned,
         flags=re.DOTALL | re.IGNORECASE,
     )
 
-    lines = md_body.splitlines()
-    sections: list[tuple[str | None, list[str]]] = []
+    lines = cleaned.splitlines()
+    title = "GlassStreet Report"
+    metrics: dict[str, str] = {}
+    sections: list[tuple[str, list[str]]] = []
+
+    i = 0
+    n = len(lines)
+    # Extract H1 title.
+    while i < n:
+        if lines[i].startswith("# "):
+            title = lines[i][2:].strip()
+            i += 1
+            break
+        i += 1
+
+    # Walk the rest: extract the top Metric/Estimate table wherever it appears (before or right after One-Line Thesis),
+    # and collect all H2 sections.
     cur_heading: str | None = None
     cur_lines: list[str] = []
 
-    for line in lines:
+    while i < n:
+        line = lines[i]
+        stripped = line.strip()
+
         if line.startswith("## "):
-            if cur_heading is not None or any(l.strip() for l in cur_lines):
+            if cur_heading is not None:
                 sections.append((cur_heading, cur_lines))
             cur_heading = line[3:].strip()
             cur_lines = []
-        else:
+            i += 1
+            continue
+
+        # Detect top Metric/Estimate summary table (can appear at root or at end of One-Line Thesis).
+        if (
+            not metrics
+            and stripped.startswith("|")
+            and i + 1 < n
+            and re.match(r"^\s*\|[\s:\-|]+\|\s*$", lines[i + 1])
+        ):
+            j = i + 2
+            while j < n and lines[j].strip().startswith("|"):
+                j += 1
+            headers, rows = _parse_table(lines[i:j])
+            if len(headers) == 2 and "metric" in headers[0].lower():
+                for r in rows:
+                    if len(r) >= 2:
+                        key = _normalize_metric_key(re.sub(r"\*+", "", r[0]))
+                        val = re.sub(r"`|\*+", "", r[1]).strip()
+                        metrics[key] = val
+                i = j
+                continue
+
+        if cur_heading is not None:
             cur_lines.append(line)
-    if cur_heading is not None or any(l.strip() for l in cur_lines):
+        i += 1
+
+    if cur_heading is not None:
         sections.append((cur_heading, cur_lines))
 
-    html_cards: list[str] = []
+    # Extract One-Line Thesis to pin at the very top of the page.
+    thesis: str | None = None
+    remaining_sections: list[tuple[str, list[str]]] = []
     for heading, sec_lines in sections:
-        inner = _render_blocks(sec_lines)
-        if not inner.strip():
-            continue
-        is_thesis = heading is not None and heading.strip().lower() == "one-line thesis"
-        card_cls = "card thesis-card" if is_thesis else "card"
-        head_html = f"<h2>{html.escape(heading)}</h2>" if heading else ""
-        html_cards.append(f'<section class="{card_cls}">{head_html}{inner}</section>')
-    return "\n".join(html_cards)
+        if heading.strip().lower() == "one-line thesis" and thesis is None:
+            text_parts = [l.strip().lstrip(">").strip() for l in sec_lines if l.strip()]
+            thesis = " ".join(text_parts)
+        else:
+            remaining_sections.append((heading, sec_lines))
+
+    return title, thesis, metrics, remaining_sections
+
+
+def _parse_bullet_pairs(lines: list[str]) -> list[tuple[str, str]]:
+    """Extract bullet or numbered items shaped like `- **Title:** Body` or `1. **Title:** Body`."""
+    pairs: list[tuple[str, str]] = []
+    for line in lines:
+        s = line.strip()
+        m = re.match(r"^(?:[-*]|\d+\.)\s+\*\*([^*]+?)\*\*\s*:?\s*(.+)$", s)
+        if m:
+            label = m.group(1).rstrip(":").strip()
+            body = m.group(2).strip()
+            pairs.append((label, body))
+    return pairs
 
 
 def _render_blocks(lines: list[str]) -> str:
@@ -205,16 +243,10 @@ def _render_blocks(lines: list[str]) -> str:
         line = lines[i]
         stripped = line.strip()
 
-        if not stripped or stripped == "---":
+        if not stripped or stripped == "---" or stripped.startswith("!["):
             i += 1
             continue
 
-        # Embedded markdown image (skip if already shown via chart)
-        if stripped.startswith("!["):
-            i += 1
-            continue
-
-        # Fenced code block
         if stripped.startswith("```"):
             code_lines: list[str] = []
             i += 1
@@ -225,13 +257,11 @@ def _render_blocks(lines: list[str]) -> str:
             out.append(f"<pre><code>{html.escape(chr(10).join(code_lines))}</code></pre>")
             continue
 
-        # H3 heading
         if stripped.startswith("### "):
             out.append(f"<h3>{_format_inline(stripped[4:].strip())}</h3>")
             i += 1
             continue
 
-        # Blockquote
         if stripped.startswith(">"):
             bq_lines: list[str] = []
             while i < n and lines[i].strip().startswith(">"):
@@ -240,7 +270,6 @@ def _render_blocks(lines: list[str]) -> str:
             out.append(f"<blockquote>{_format_inline(' '.join(bq_lines))}</blockquote>")
             continue
 
-        # Table
         if stripped.startswith("|") and i + 1 < n and re.match(r"^\s*\|[\s:\-|]+\|\s*$", lines[i + 1]):
             j = i + 2
             while j < n and lines[j].strip().startswith("|"):
@@ -250,7 +279,6 @@ def _render_blocks(lines: list[str]) -> str:
             i = j
             continue
 
-        # Unordered list
         if re.match(r"^[-*]\s+", stripped):
             items: list[str] = []
             while i < n and re.match(r"^\s*[-*]\s+", lines[i]):
@@ -260,7 +288,6 @@ def _render_blocks(lines: list[str]) -> str:
             out.append(f"<ul>{''.join(items)}</ul>")
             continue
 
-        # Ordered list
         if re.match(r"^\d+\.\s+", stripped):
             items = []
             while i < n and re.match(r"^\s*\d+\.\s+", lines[i]):
@@ -270,7 +297,6 @@ def _render_blocks(lines: list[str]) -> str:
             out.append(f"<ol>{''.join(items)}</ol>")
             continue
 
-        # Paragraph
         para_lines: list[str] = [stripped]
         i += 1
         while (
@@ -286,6 +312,136 @@ def _render_blocks(lines: list[str]) -> str:
     return "\n".join(out)
 
 
+def _is_deep_dive_heading(heading: str) -> bool:
+    low = heading.lower()
+    return (
+        low.startswith("deep dive")
+        or "scorecard" in low
+        or "revenue" in low
+        or "decomposition" in low
+        or "trajectory" in low
+        or "3-phase" in low
+        or "counter-thesis" in low
+    )
+
+
+def _render_section_card(heading: str, sec_lines: list[str]) -> str:
+    low = heading.lower()
+    display_heading = re.sub(r"^Deep Dive:\s*", "", heading, flags=re.IGNORECASE).strip()
+
+    # 1. Plain-English executive narrative -> crisp stacked takeaway rows.
+    if "plain english" in low:
+        pairs = _parse_bullet_pairs(sec_lines)
+        if len(pairs) >= 2:
+            rows = "".join(
+                f'<div class="plain-row">'
+                f'<div class="plain-tag">{html.escape(label)}</div>'
+                f'<div class="plain-body">{_format_inline(body)}</div>'
+                f"</div>"
+                for label, body in pairs
+            )
+            return f'<section class="card"><h2>{html.escape(display_heading)}</h2><div class="plain-grid">{rows}</div></section>'
+
+    # 2. Shrugged Off vs. Actually Broken -> 2-column side-by-side comparison.
+    if "shrugged off" in low or "norm recalibration" in low:
+        pairs = _parse_bullet_pairs(sec_lines)
+        if len(pairs) == 2:
+            left_label, left_body = pairs[0]
+            right_label, right_body = pairs[1]
+            return (
+                f'<section class="card">'
+                f'<h2>{html.escape(display_heading)}</h2>'
+                f'<div class="split-grid">'
+                f'<div class="split-box split-calm">'
+                f'<div class="split-title">{html.escape(left_label)}</div>'
+                f'<p>{_format_inline(left_body)}</p>'
+                f'</div>'
+                f'<div class="split-box split-risk">'
+                f'<div class="split-title">{html.escape(right_label)}</div>'
+                f'<p>{_format_inline(right_body)}</p>'
+                f'</div>'
+                f'</div>'
+                f'</section>'
+            )
+
+    # 3. ZK Proofs card -> cyan-accented card tied visually to the dashed cyan chart line.
+    if "zk" in low or "zero-knowledge" in low:
+        non_empty = [l.strip() for l in sec_lines if l.strip()]
+        if len(non_empty) == 1 and re.match(r"^[-*]\s+", non_empty[0]):
+            sec_lines = [re.sub(r"^[-*]\s+", "", non_empty[0])]
+        inner = _render_blocks(sec_lines)
+        return (
+            f'<section class="card zk-card">'
+            f'<div class="card-kicker zk-kicker">PRIVACY COUNTERFACTUAL</div>'
+            f'<h2>{html.escape(display_heading)}</h2>'
+            f'{inner}'
+            f'</section>'
+        )
+
+    # 4. Survival Playbook -> 3-column numbered move cards.
+    if "playbook" in low:
+        pairs = _parse_bullet_pairs(sec_lines)
+        if not pairs:
+            # Handle plain numbered items without bold titles.
+            plain_items = [
+                re.sub(r"^\s*\d+\.\s+", "", l).strip()
+                for l in sec_lines
+                if re.match(r"^\s*\d+\.\s+", l)
+            ]
+            if len(plain_items) >= 2:
+                moves = "".join(
+                    f'<div class="move-box">'
+                    f'<div class="move-num">0{idx + 1}</div>'
+                    f'<p>{_format_inline(item)}</p>'
+                    f'</div>'
+                    for idx, item in enumerate(plain_items)
+                )
+                return f'<section class="card"><h2>{html.escape(display_heading)}</h2><div class="moves-grid">{moves}</div></section>'
+        else:
+            moves = "".join(
+                f'<div class="move-box">'
+                f'<div class="move-num">0{idx + 1}</div>'
+                f'<div class="move-title">{html.escape(label)}</div>'
+                f'<p>{_format_inline(body)}</p>'
+                f'</div>'
+                for idx, (label, body) in enumerate(pairs)
+            )
+            return f'<section class="card"><h2>{html.escape(display_heading)}</h2><div class="moves-grid">{moves}</div></section>'
+
+    # 5. 3-Phase Timeline -> 3-column horizontal timeline grid.
+    if "3-phase" in low:
+        pairs = _parse_bullet_pairs(sec_lines)
+        if len(pairs) >= 3:
+            cols = "".join(
+                f'<div class="phase-box">'
+                f'<div class="phase-badge">PHASE {idx + 1}</div>'
+                f'<div class="phase-title">{html.escape(re.sub(r"^Phase\s*\d+\s*[—–-]\s*", "", label, flags=re.IGNORECASE))}</div>'
+                f'<p>{_format_inline(body)}</p>'
+                f'</div>'
+                for idx, (label, body) in enumerate(pairs[:3])
+            )
+            return f'<section class="card"><h2>{html.escape(display_heading)}</h2><div class="phase-grid">{cols}</div></section>'
+
+    # 6. Counter-thesis -> subtle neutral/amber skeptic card.
+    if "counter-thesis" in low:
+        non_empty = [l.strip() for l in sec_lines if l.strip()]
+        if len(non_empty) == 1 and re.match(r"^[-*]\s+", non_empty[0]):
+            sec_lines = [re.sub(r"^[-*]\s+", "", non_empty[0])]
+        inner = _render_blocks(sec_lines)
+        return (
+            f'<section class="card counter-card">'
+            f'<div class="card-kicker counter-kicker">STEELMAN OBJECTION</div>'
+            f'<h2>{html.escape(display_heading)}</h2>'
+            f'{inner}'
+            f'</section>'
+        )
+
+    inner = _render_blocks(sec_lines)
+    if not inner.strip():
+        return ""
+    return f'<section class="card"><h2>{html.escape(display_heading)}</h2>{inner}</section>'
+
+
 def render_html_report(
     markdown: str,
     output_path: Path,
@@ -293,54 +449,59 @@ def render_html_report(
     png_path: Path | None = None,
 ) -> Path:
     """Render a standalone interactive HTML report from a GlassStreet Markdown string."""
-    title, metrics, remaining_md = _extract_header_meta(markdown)
+    title, thesis, metrics, sections = _split_document(markdown)
     trajectory = extract_trajectory(markdown)
 
     verdict = metrics.get("Verdict") or (str(trajectory.get("verdict")) if trajectory else "NEUTRAL")
     accent, badge_bg, badge_border = _verdict_palette(verdict)
+    moat = metrics.get("Primary Moat", "").strip()
 
-    # Build KPI grid from header table.
-    kpi_order = [
-        "Day-1 Shock",
-        "Year-1 Transition",
-        "Year-5 Equilibrium",
-        "ZK-Patch Counterfactual (Yr 5)",
-        "Confidence",
-        "Primary Moat Type",
-    ]
-    kpi_items: list[tuple[str, str]] = []
-    for k in kpi_order:
-        if k in metrics:
-            kpi_items.append((k, metrics[k]))
-    for k, v in metrics.items():
-        if k != "Verdict" and k not in kpi_order:
-            kpi_items.append((k, v))
-
+    # Build clean 5-column KPI strip with crisp single-line labels.
+    kpi_keys = ["Day-1 Shock", "Year-1", "Year-5", "ZK Patch (Yr 5)", "Confidence"]
     kpi_html_parts: list[str] = []
-    for label, val in kpi_items:
+    for k in kpi_keys:
+        if k not in metrics:
+            continue
+        val = metrics[k]
         val_cls = "kpi-value"
-        if label in ("Day-1 Shock", "Year-1 Transition", "Year-5 Equilibrium"):
+        if k in ("Day-1 Shock", "Year-1", "Year-5"):
             if val.strip().startswith("+"):
                 val_cls += " pos"
             elif val.strip().startswith("-"):
                 val_cls += " neg"
-        elif "ZK" in label:
+        elif k == "ZK Patch (Yr 5)":
             val_cls += " zk"
-        card_cls = "kpi-card kpi-wide" if (label == "Primary Moat Type" or len(val) > 36) else "kpi-card"
         kpi_html_parts.append(
-            f'<div class="{card_cls}">'
-            f'<div class="kpi-label">{html.escape(label)}</div>'
+            f'<div class="kpi-card">'
+            f'<div class="kpi-label">{html.escape(k)}</div>'
             f'<div class="{val_cls}">{html.escape(val)}</div>'
             f"</div>"
         )
     kpi_grid_html = f'<div class="kpi-grid">{"".join(kpi_html_parts)}</div>' if kpi_html_parts else ""
 
-    # Chart section: interactive SVG/JS chart when trajectory exists, with embedded PNG fallback/download.
+    # One-Line Thesis pinned right at the top.
+    thesis_html = ""
+    if thesis:
+        thesis_html = (
+            '<section class="thesis-hero">'
+            '<div class="thesis-kicker">ONE-LINE THESIS</div>'
+            f'<blockquote>{_format_inline(thesis)}</blockquote>'
+            "</section>"
+        )
+
+    moat_pill_html = (
+        f'<div class="moat-pill"><span class="moat-key">Moat:</span> {html.escape(moat)}</div>'
+        if moat
+        else ""
+    )
+
+    # Chart section + optional raw JSON drawer at the bottom.
     png_data_uri = ""
     if png_path and png_path.is_file():
         b64 = base64.b64encode(png_path.read_bytes()).decode("ascii")
         png_data_uri = f"data:image/png;base64,{b64}"
 
+    raw_json_drawer = ""
     if trajectory is not None:
         traj_json_safe = json.dumps(trajectory).replace("</", "<\\/")
         png_btn = (
@@ -352,34 +513,37 @@ def render_html_report(
         <section class="card chart-card">
           <div class="chart-header">
             <div>
-              <h2>5-Year Simulated Stock Trajectory</h2>
-              <p class="chart-sub">Indexed equity value (Today = 100) &middot; Hover any horizon for exact values</p>
+              <h2>5-Year Stock Trajectory</h2>
+              <p class="chart-sub">Indexed value (Today = 100) &middot; Linear 0&ndash;5 year scale &middot; Hover any point</p>
             </div>
             <div class="chart-controls">
-              <button class="toggle-btn active" data-series="band">Uncertainty Band</button>
-              <button class="toggle-btn active" data-series="zk">ZK Patch</button>
-              <button class="toggle-btn active" data-series="baseline">Baseline</button>
+              <span class="series-pill"><span class="swatch swatch-main"></span>0-Privacy</span>
+              <button class="toggle-btn active" data-series="band"><span class="swatch swatch-band"></span>Range</button>
+              <button class="toggle-btn active" data-series="zk"><span class="swatch swatch-zk"></span>ZK Patch</button>
+              <button class="toggle-btn active" data-series="baseline"><span class="swatch swatch-base"></span>Baseline</button>
               {png_btn}
             </div>
           </div>
           <div class="chart-stage" id="chart-stage">
-            <svg id="trajectory-svg" viewBox="0 0 960 440" role="img" aria-label="5-Year Zero-Privacy Stock Trajectory"></svg>
+            <svg id="trajectory-svg" viewBox="0 0 960 420" role="img" aria-label="5-Year Zero-Privacy Stock Trajectory"></svg>
             <div class="tooltip" id="chart-tooltip" hidden></div>
           </div>
-          <details class="raw-json">
-            <summary>Raw 5-Year Trajectory JSON</summary>
-            <pre><code>{html.escape(json.dumps(trajectory, indent=2))}</code></pre>
-          </details>
         </section>
         <script>
         const TRAJECTORY = {traj_json_safe};
         const MAIN_COLOR = {json.dumps(accent)};
         </script>
         """
+        raw_json_drawer = (
+            '<details class="raw-json-card">'
+            "<summary>Raw 5-Year Trajectory Data (JSON)</summary>"
+            f"<pre><code>{html.escape(json.dumps(trajectory, indent=2))}</code></pre>"
+            "</details>"
+        )
     elif png_data_uri:
         chart_section = f"""
         <section class="card chart-card">
-          <h2>5-Year Simulated Stock Trajectory</h2>
+          <h2>5-Year Stock Trajectory</h2>
           <img class="static-chart" src="{png_data_uri}" alt="5-Year Zero-Privacy Stock Trajectory" />
         </section>
         <script>const TRAJECTORY = null; const MAIN_COLOR = {json.dumps(accent)};</script>
@@ -387,7 +551,26 @@ def render_html_report(
     else:
         chart_section = f"<script>const TRAJECTORY = null; const MAIN_COLOR = {json.dumps(accent)};</script>"
 
-    body_sections_html = _markdown_to_sections_html(remaining_md)
+    # Partition sections into Plain-English Executive Layer (top) vs. Deep Dive & Mechanics (bottom).
+    exec_cards: list[str] = []
+    deep_cards: list[str] = []
+    for heading, sec_lines in sections:
+        rendered = _render_section_card(heading, sec_lines)
+        if not rendered:
+            continue
+        if _is_deep_dive_heading(heading):
+            deep_cards.append(rendered)
+        else:
+            exec_cards.append(rendered)
+
+    deep_block_html = ""
+    if deep_cards or raw_json_drawer:
+        deep_block_html = (
+            '<div class="section-divider"><span>Deep Dive &amp; Economic Mechanics</span></div>'
+            + "\n".join(deep_cards)
+            + raw_json_drawer
+        )
+
     clean_title = re.sub(r"^GlassStreet Report:\s*", "", title).strip()
 
     page = f"""<!DOCTYPE html>
@@ -410,6 +593,7 @@ def render_html_report(
       --zk: #38bdf8;
       --pos: #10b981;
       --neg: #f43f5e;
+      --amber: #f59e0b;
     }}
     * {{ box-sizing: border-box; }}
     body {{
@@ -421,9 +605,9 @@ def render_html_report(
       -webkit-font-smoothing: antialiased;
     }}
     .wrap {{
-      max-width: 1060px;
+      max-width: 1040px;
       margin: 0 auto;
-      padding: 36px 24px 64px;
+      padding: 34px 24px 68px;
     }}
     .hero {{
       display: flex;
@@ -431,10 +615,10 @@ def render_html_report(
       align-items: flex-start;
       gap: 20px;
       flex-wrap: wrap;
-      margin-bottom: 24px;
+      margin-bottom: 18px;
     }}
     .eyebrow {{
-      font-size: 12px;
+      font-size: 11.5px;
       letter-spacing: 0.14em;
       text-transform: uppercase;
       color: var(--muted);
@@ -444,11 +628,26 @@ def render_html_report(
     h1 {{
       margin: 0;
       font-size: clamp(26px, 4vw, 38px);
-      line-height: 1.15;
-      letter-spacing: -0.02em;
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+    }}
+    .moat-pill {{
+      display: inline-block;
+      margin-top: 10px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      color: #cbd5e1;
+      background: rgba(30, 41, 59, 0.72);
+      border: 1px solid var(--border);
+    }}
+    .moat-key {{
+      color: var(--muted);
+      font-weight: 600;
+      margin-right: 4px;
     }}
     .verdict-badge {{
-      padding: 10px 20px;
+      padding: 10px 22px;
       border-radius: 999px;
       font-size: 14px;
       font-weight: 800;
@@ -457,35 +656,71 @@ def render_html_report(
       background: var(--badge-bg);
       border: 1.5px solid var(--badge-border);
       white-space: nowrap;
-      align-self: center;
+      align-self: flex-start;
+      margin-top: 4px;
+    }}
+    .thesis-hero {{
+      background: linear-gradient(95deg, var(--badge-bg) 0%, var(--surface) 58%);
+      border: 1px solid var(--badge-border);
+      border-left: 4px solid var(--accent);
+      border-radius: 14px;
+      padding: 18px 24px;
+      margin-bottom: 18px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+    }}
+    .thesis-kicker {{
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }}
+    .thesis-hero blockquote {{
+      margin: 0;
+      font-size: clamp(16.5px, 2.1vw, 19.5px);
+      font-weight: 550;
+      color: #f8fafc;
+      line-height: 1.46;
+    }}
+    .thesis-hero blockquote em {{
+      font-style: normal;
     }}
     .kpi-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 12px;
-      margin-bottom: 22px;
+      margin-bottom: 18px;
+    }}
+    @media (max-width: 780px) {{
+      .kpi-grid {{
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }}
+      .kpi-card:last-child:nth-child(odd) {{
+        grid-column: 1 / -1;
+      }}
     }}
     .kpi-card {{
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 14px 16px;
-    }}
-    .kpi-card.kpi-wide {{
-      grid-column: 1 / -1;
+      padding: 13px 15px;
     }}
     .kpi-label {{
       font-size: 11px;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.07em;
       color: var(--muted);
-      margin-bottom: 4px;
+      margin-bottom: 5px;
       font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }}
     .kpi-value {{
-      font-size: 16px;
-      font-weight: 700;
+      font-size: 16.5px;
+      font-weight: 750;
       color: var(--text);
+      white-space: nowrap;
     }}
     .kpi-value.pos {{ color: var(--pos); }}
     .kpi-value.neg {{ color: var(--neg); }}
@@ -495,37 +730,43 @@ def render_html_report(
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 22px 26px;
-      margin-bottom: 18px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
-    }}
-    .thesis-card {{
-      border-left: 4px solid var(--accent);
-      background: linear-gradient(90deg, var(--badge-bg) 0%, var(--surface) 45%);
+      margin-bottom: 16px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
     }}
     .card h2 {{
       margin: 0 0 14px;
-      font-size: 18px;
+      font-size: 17.5px;
       letter-spacing: -0.01em;
       color: #f8fafc;
     }}
     .card h3 {{
-      margin: 18px 0 8px;
-      font-size: 15px;
+      margin: 16px 0 8px;
+      font-size: 14.5px;
       color: #cbd5e1;
     }}
-    p {{ margin: 0 0 12px; color: #cbd5e1; }}
+    .card-kicker {{
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      margin-bottom: 5px;
+    }}
+    .zk-card {{
+      border-left: 4px solid var(--zk);
+      background: linear-gradient(95deg, rgba(56, 189, 248, 0.08) 0%, var(--surface) 45%);
+    }}
+    .zk-kicker {{ color: var(--zk); }}
+    .counter-card {{
+      border-left: 4px solid var(--amber);
+      background: linear-gradient(95deg, rgba(245, 158, 11, 0.07) 0%, var(--surface) 45%);
+    }}
+    .counter-kicker {{ color: var(--amber); }}
+    p {{ margin: 0 0 11px; color: #cbd5e1; font-size: 14.8px; }}
     p:last-child {{ margin-bottom: 0; }}
-    blockquote {{
-      margin: 0;
-      font-size: 17px;
-      font-weight: 500;
-      color: #f8fafc;
-      line-height: 1.5;
-    }}
     ul, ol {{
-      margin: 0 0 8px;
-      padding-left: 22px;
+      margin: 0 0 6px;
+      padding-left: 20px;
       color: #cbd5e1;
+      font-size: 14.6px;
     }}
     li {{ margin-bottom: 8px; }}
     li strong {{ color: #f8fafc; }}
@@ -533,7 +774,7 @@ def render_html_report(
     a:hover {{ text-decoration: underline; }}
     code {{
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.88em;
+      font-size: 0.87em;
       background: var(--surface-2);
       padding: 2px 6px;
       border-radius: 5px;
@@ -548,18 +789,136 @@ def render_html_report(
       font-size: 12.5px;
     }}
     pre code {{ background: transparent; padding: 0; }}
+    .plain-grid {{
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }}
+    .plain-row {{
+      display: grid;
+      grid-template-columns: 215px minmax(0, 1fr);
+      gap: 16px;
+      padding: 12px 15px;
+      background: rgba(21, 30, 48, 0.65);
+      border: 1px solid rgba(34, 48, 74, 0.7);
+      border-radius: 10px;
+      align-items: baseline;
+    }}
+    @media (max-width: 720px) {{
+      .plain-row {{ grid-template-columns: 1fr; gap: 4px; }}
+    }}
+    .plain-tag {{
+      font-size: 13px;
+      font-weight: 700;
+      color: #f8fafc;
+    }}
+    .plain-body {{
+      font-size: 14.5px;
+      color: #cbd5e1;
+    }}
+    .split-grid {{
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }}
+    @media (max-width: 720px) {{
+      .split-grid {{ grid-template-columns: 1fr; }}
+    }}
+    .split-box {{
+      border-radius: 11px;
+      padding: 15px 17px;
+      border: 1px solid var(--border);
+    }}
+    .split-calm {{
+      background: rgba(16, 185, 129, 0.06);
+      border-color: rgba(16, 185, 129, 0.28);
+    }}
+    .split-risk {{
+      background: rgba(244, 63, 94, 0.06);
+      border-color: rgba(244, 63, 94, 0.28);
+    }}
+    .split-title {{
+      font-size: 12px;
+      font-weight: 750;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      margin-bottom: 8px;
+    }}
+    .split-calm .split-title {{ color: #34d399; }}
+    .split-risk .split-title {{ color: #fb7185; }}
+    .moves-grid, .phase-grid {{
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 13px;
+    }}
+    @media (max-width: 780px) {{
+      .moves-grid, .phase-grid {{ grid-template-columns: 1fr; }}
+    }}
+    .move-box, .phase-box {{
+      background: rgba(21, 30, 48, 0.65);
+      border: 1px solid rgba(34, 48, 74, 0.8);
+      border-radius: 11px;
+      padding: 15px 16px;
+    }}
+    .move-num {{
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--accent);
+      margin-bottom: 6px;
+    }}
+    .move-title, .phase-title {{
+      font-size: 14px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-bottom: 6px;
+      line-height: 1.3;
+    }}
+    .move-box p, .phase-box p {{
+      font-size: 13.8px;
+      line-height: 1.52;
+    }}
+    .phase-badge {{
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 750;
+      letter-spacing: 0.09em;
+      color: var(--zk);
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 6px;
+      padding: 2px 7px;
+      margin-bottom: 8px;
+    }}
+    .section-divider {{
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin: 30px 0 18px;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }}
+    .section-divider::before, .section-divider::after {{
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--border), transparent);
+    }}
     .table-wrap {{ overflow-x: auto; }}
     .data-table {{
       width: 100%;
       border-collapse: collapse;
-      font-size: 14px;
+      font-size: 13.8px;
     }}
     .data-table th {{
       text-align: left;
       padding: 10px 12px;
       border-bottom: 1px solid var(--border);
       color: var(--muted);
-      font-size: 12px;
+      font-size: 11.5px;
       text-transform: uppercase;
       letter-spacing: 0.06em;
     }}
@@ -573,21 +932,21 @@ def render_html_report(
     .scorecard-table td:first-child {{
       font-weight: 600;
       color: #f8fafc;
-      width: 28%;
+      width: 27%;
     }}
     .scorecard-table td:nth-child(2) {{ width: 17%; }}
     .score-cell {{
       display: flex;
       align-items: center;
       gap: 10px;
-      min-width: 125px;
+      min-width: 120px;
     }}
     .score-num {{
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-weight: 700;
-      width: 28px;
+      width: 26px;
       text-align: right;
-      font-size: 13.5px;
+      font-size: 13px;
     }}
     .score-track {{
       position: relative;
@@ -620,30 +979,49 @@ def render_html_report(
       margin-bottom: 14px;
     }}
     .chart-header h2 {{ margin-bottom: 2px; }}
-    .chart-sub {{ font-size: 13px; color: var(--muted); margin: 0; }}
+    .chart-sub {{ font-size: 12.8px; color: var(--muted); margin: 0; }}
     .chart-controls {{
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
       align-items: center;
     }}
-    .toggle-btn, .btn-subtle {{
+    .toggle-btn, .btn-subtle, .series-pill {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       appearance: none;
       border: 1px solid var(--border);
       background: var(--surface-2);
       color: var(--muted);
-      padding: 6px 12px;
+      padding: 6px 11px;
       border-radius: 8px;
       font-size: 12px;
       font-weight: 600;
-      cursor: pointer;
       transition: all 0.15s ease;
     }}
+    .series-pill {{
+      color: #f8fafc;
+      border-color: var(--badge-border);
+      background: var(--badge-bg);
+    }}
+    .toggle-btn, .btn-subtle {{ cursor: pointer; }}
+    .swatch {{
+      display: inline-block;
+      width: 12px;
+      height: 3px;
+      border-radius: 2px;
+    }}
+    .swatch-main {{ background: var(--accent); }}
+    .swatch-band {{ height: 9px; background: var(--accent); opacity: 0.35; border-radius: 2px; }}
+    .swatch-zk {{ background: repeating-linear-gradient(90deg, var(--zk) 0 5px, transparent 5px 8px); }}
+    .swatch-base {{ background: repeating-linear-gradient(90deg, #94a3b8 0 2px, transparent 2px 5px); }}
     .toggle-btn.active {{
       color: #f8fafc;
       border-color: #475569;
       background: #1e293b;
     }}
+    .toggle-btn:not(.active) {{ opacity: 0.55; }}
     .toggle-btn:hover, .btn-subtle:hover {{
       border-color: #64748b;
       color: #f8fafc;
@@ -652,9 +1030,11 @@ def render_html_report(
     .chart-stage {{
       position: relative;
       width: 100%;
+      overflow-x: auto;
     }}
     #trajectory-svg {{
       width: 100%;
+      min-width: 580px;
       height: auto;
       display: block;
       border-radius: 10px;
@@ -699,15 +1079,21 @@ def render_html_report(
       border-radius: 10px;
       display: block;
     }}
-    .raw-json {{
-      margin-top: 14px;
+    .raw-json-card {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 20px;
+      margin-top: 16px;
       font-size: 13px;
       color: var(--muted);
     }}
-    .raw-json summary {{
+    .raw-json-card summary {{
       cursor: pointer;
       user-select: none;
+      font-weight: 600;
     }}
+    .raw-json-card pre {{ margin-top: 12px; margin-bottom: 0; }}
     footer {{
       margin-top: 28px;
       text-align: center;
@@ -722,13 +1108,16 @@ def render_html_report(
       <div>
         <div class="eyebrow">GlassStreet &middot; Zero-Privacy Equity Research</div>
         <h1>{html.escape(clean_title)}</h1>
+        {moat_pill_html}
       </div>
       <div class="verdict-badge">{html.escape(verdict)}</div>
     </header>
 
+    {thesis_html}
     {kpi_grid_html}
     {chart_section}
-    {body_sections_html}
+    {chr(10).join(exec_cards)}
+    {deep_block_html}
 
     <footer>
       GlassStreet &middot; Zero-Privacy Mechanism-Design Simulation (Thought experiment &mdash; not financial advice)
@@ -744,8 +1133,8 @@ def render_html_report(
     const pts = TRAJECTORY.points;
     const state = {{ band: true, zk: true, baseline: true }};
 
-    const W = 960, H = 440;
-    const pad = {{ left: 62, right: 175, top: 44, bottom: 52 }};
+    const W = 960, H = 420;
+    const pad = {{ left: 58, right: 176, top: 38, bottom: 48 }};
     const plotW = W - pad.left - pad.right;
     const plotH = H - pad.top - pad.bottom;
 
@@ -761,7 +1150,7 @@ def render_html_report(
       return node;
     }}
 
-    function labelToYears(p, idx) {{
+    function labelToYears(p) {{
       if (p.years != null && !Number.isNaN(Number(p.years))) return Number(p.years);
       const s = String(p.label || "").trim().toLowerCase();
       if (["today", "now", "t0", "t+0", "0"].includes(s)) return 0;
@@ -776,7 +1165,7 @@ def render_html_report(
       return null;
     }}
 
-    const parsedYears = pts.map((p, i) => labelToYears(p, i));
+    const parsedYears = pts.map(p => labelToYears(p));
     const useLinearTime = parsedYears.every(v => v !== null);
     const xVals = useLinearTime ? parsedYears : pts.map((_, i) => i);
     const xMin = xVals[0];
@@ -795,26 +1184,32 @@ def render_html_report(
       }});
       const rawMin = Math.min(...vals);
       const rawMax = Math.max(...vals);
-      const span = Math.max(rawMax - rawMin, 40);
-      const yMin = Math.max(0, rawMin - span * 0.16);
-      const yMax = rawMax + span * 0.2;
+      const rawSpan = Math.max(rawMax - rawMin, 40);
+      // Choose clean round tick spacing (10, 20, 25, 50, 100, ...) so y-axis labels look crisp.
+      const niceSteps = [10, 20, 25, 40, 50, 100, 200, 250, 500];
+      const targetStep = (rawSpan * 1.25) / 5;
+      const step = niceSteps.find(s => s >= targetStep) || Math.ceil(targetStep / 100) * 100;
+      const yMin = Math.max(0, Math.floor((rawMin - rawSpan * 0.1) / step) * step);
+      const yMax = Math.ceil((rawMax + rawSpan * 0.14) / step) * step;
+      const span = Math.max(yMax - yMin, step);
 
       const xPosVal = xv => pad.left + ((xv - xMin) / xSpan) * plotW;
       const xPos = i => xPosVal(xVals[i]);
       const yPos = v => pad.top + ((yMax - v) / (yMax - yMin)) * plotH;
 
-      // Grid lines
-      const ticks = 5;
-      for (let t = 0; t <= ticks; t++) {{
-        const v = yMin + (t / ticks) * (yMax - yMin);
+      // Horizontal grid lines at clean round ticks
+      for (let v = yMin; v <= yMax + 0.001; v += step) {{
         const y = yPos(v);
-        svg.appendChild(el("line", {{ x1: pad.left, x2: W - pad.right, y1: y, y2: y, stroke: "#1e293b", "stroke-width": 1 }}));
-        svg.appendChild(el("text", {{ x: pad.left - 10, y: y + 4, fill: "#94a3b8", "font-size": 11, "text-anchor": "end" }}, Math.round(v)));
+        const is100 = Math.abs(v - 100) < 0.01;
+        svg.appendChild(el("line", {{ x1: pad.left, x2: W - pad.right, y1: y, y2: y, stroke: is100 ? "#475569" : "#1e293b", "stroke-width": is100 ? 1.2 : 1, "stroke-dasharray": is100 ? "5 5" : "" }}));
+        svg.appendChild(el("text", {{ x: pad.left - 10, y: y + 4, fill: is100 ? "#e2e8f0" : "#94a3b8", "font-size": 11.5, "font-weight": is100 ? 700 : 400, "text-anchor": "end" }}, Math.round(v)));
       }}
 
-      // Today = 100 reference line
-      const y100 = yPos(100);
-      svg.appendChild(el("line", {{ x1: pad.left, x2: W - pad.right, y1: y100, y2: y100, stroke: "#475569", "stroke-width": 1.2, "stroke-dasharray": "5 5" }}));
+      // Ensure Today = 100 dashed reference line is drawn even if 100 falls between ticks
+      if (Math.abs((100 - yMin) % step) > 0.01 && 100 >= yMin && 100 <= yMax) {{
+        const y100 = yPos(100);
+        svg.appendChild(el("line", {{ x1: pad.left, x2: W - pad.right, y1: y100, y2: y100, stroke: "#475569", "stroke-width": 1.2, "stroke-dasharray": "5 5" }}));
+      }}
 
       // Uniform X-axis ticks (Today, Year 1 .. Year 5)
       if (useLinearTime) {{
@@ -861,8 +1256,9 @@ def render_html_report(
         svg.appendChild(el("circle", {{ cx: xPos(i), cy: yPos(p.zero_privacy), r: 4.5, fill: "#0b111d", stroke: MAIN_COLOR, "stroke-width": 2.2 }}));
       }});
 
-      // Milestone annotations (up to 3)
+      // Milestone annotations (up to 3, collision-aware)
       const events = pts.map((p, i) => ({{ i, p }})).filter(x => x.p.event).slice(0, 3);
+      const placedBoxes = [];
       events.forEach((item, idx) => {{
         const xi = xPos(item.i);
         const yi = yPos(item.p.zero_privacy);
@@ -872,13 +1268,26 @@ def render_html_report(
           if (gapAbove > 0 && gapAbove < span * 0.25) above = false;
           else if (gapAbove < 0 && gapAbove > -span * 0.25) above = true;
         }}
-        if (yi < pad.top + 55) above = false;
-        if (yi > H - pad.bottom - 55) above = true;
-        const labelY = above ? yi - 30 : yi + 34;
+        if (yi < pad.top + 52) above = false;
+        if (yi > H - pad.bottom - 52) above = true;
+
         const text = String(item.p.event);
-        const boxW = Math.max(92, text.length * 7.2 + 18);
+        const boxW = Math.max(92, text.length * 7.1 + 18);
         const preferX = xi < pad.left + 35 ? pad.left + 16 : xi - boxW / 2;
         const boxX = Math.max(pad.left + 8, Math.min(W - pad.right - boxW - 4, preferX));
+        let labelY = above ? yi - 30 : yi + 34;
+
+        // Avoid overlapping a previous event box horizontally & vertically.
+        placedBoxes.forEach(prev => {{
+          const xOverlap = boxX < prev.x + prev.w + 8 && boxX + boxW + 8 > prev.x;
+          const yOverlap = Math.abs(labelY - prev.y) < 30;
+          if (xOverlap && yOverlap) {{
+            above = !above;
+            labelY = above ? yi - 32 : yi + 36;
+          }}
+        }});
+        placedBoxes.push({{ x: boxX, y: labelY, w: boxW }});
+
         svg.appendChild(el("line", {{ x1: xi, x2: boxX + boxW / 2, y1: yi + (above ? -6 : 6), y2: labelY + (above ? 10 : -14), stroke: MAIN_COLOR, "stroke-width": 1.1, "stroke-opacity": 0.85 }}));
         svg.appendChild(el("rect", {{ x: boxX, y: labelY - 14, width: boxW, height: 24, rx: 6, fill: "#1e293b", stroke: MAIN_COLOR, "stroke-width": 1 }}));
         svg.appendChild(el("text", {{ x: boxX + boxW / 2, y: labelY + 2, fill: "#f1f5f9", "font-size": 11, "font-weight": 600, "text-anchor": "middle" }}, text));
