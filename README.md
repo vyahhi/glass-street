@@ -19,7 +19,7 @@ Requires Python 3.10+ and the [`codex`](https://github.com/openai/codex) CLI ins
 Each run:
 1. Loads the Zero-Privacy economic & game-theory framework from [`agent.md`](./agent.md).
 2. Invokes `codex --search exec` in read-only, ephemeral mode to ground on the company's real business model and score it across **8 structural forces**.
-3. Prints a structured Markdown equity research memo to stdout and saves a copy under `./reports/`.
+3. Prints a structured Markdown equity research memo to stdout, renders a **5-year indexed stock trajectory PNG plot** (0-Privacy base case + uncertainty band vs. Selective ZK-Proofs vs. Status-Quo baseline), and saves both under `./reports/`.
 
 ---
 
@@ -47,7 +47,17 @@ Each run:
 # Print only the clean Markdown report (suppress status lines)
 ./glass-street UNH -q
 
-# Write to a specific path (or skip saving to ./reports/)
+# Open the generated 5-year PNG plot immediately on macOS/Linux
+./glass-street UNH --open
+
+# Write plot to a custom path (or skip plotting)
+./glass-street UNH --plot ./unh-5y.png
+./glass-street UNH --no-plot
+
+# Regenerate a plot from an existing saved Markdown report
+python3 plot_trajectory.py ./reports/unh-*.md
+
+# Write report to a specific path (or skip saving to ./reports/)
 ./glass-street UNH -o unh-report.md
 ./glass-street UNH --no-save
 

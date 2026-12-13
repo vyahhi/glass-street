@@ -12,6 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from plot_trajectory import extract_trajectory, render_plot
+
 ROOT_DIR = Path(__file__).resolve().parent
 DEFAULT_PROMPT_PATH = ROOT_DIR / "agent.md"
 REPORTS_DIR = ROOT_DIR / "reports"
@@ -110,6 +112,22 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Write the final Markdown report to this exact file path.",
     )
     parser.add_argument(
+        "--plot",
+        type=Path,
+        help="Write the 5-year stock trajectory PNG to this exact path (defaults alongside saved report).",
+    )
+    parser.add_argument(
+        "--no-plot",
+        action="store_true",
+        help="Skip generating the 5-year stock trajectory PNG plot.",
+    )
+    parser.add_argument(
+        "--open",
+        dest="open_plot",
+        action="store_true",
+        help="Open the generated PNG plot automatically after rendering (macOS/Linux).",
+    )
+    parser.add_argument(
         "--no-save",
         action="store_true",
         help="Do not save the report into ./reports/.",
@@ -165,6 +183,17 @@ def main(argv: list[str] | None = None) -> int:
         suffix = "-zk" if args.zk else ""
         save_path = REPORTS_DIR / f"{slugify(stock)}{suffix}-{timestamp}.md"
 
+    plot_path: Path | None = None
+    if not args.no_plot:
+        if args.plot is not None:
+            plot_path = args.plot.expanduser().resolve()
+        elif save_path is not None:
+            plot_path = save_path.with_suffix(".png")
+        else:
+            timestamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+            suffix = "-zk" if args.zk else ""
+            plot_path = REPORTS_DIR / f"{slugify(stock)}{suffix}-{timestamp}.png"
+
     with tempfile.NamedTemporaryFile(prefix="glass-street-", suffix=".md", delete=False) as tmp:
         tmp_output = Path(tmp.name)
 
@@ -193,7 +222,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print("# Command:", " ".join(cmd))
         if save_path:
-            print("# Would save to:", save_path)
+            print("# Would save report to:", save_path)
+        if plot_path:
+            print("# Would save 5-year plot to:", plot_path)
         print("\n" + full_prompt)
         tmp_output.unlink(missing_ok=True)
         return 0
@@ -237,11 +268,45 @@ def main(argv: list[str] | None = None) -> int:
             print("error: codex completed but produced an empty report.", file=sys.stderr)
             return 1
 
+        rendered_plot: Path | None = None
+        if plot_path is not None:
+            trajectory = extract_trajectory(report)
+            if trajectory is not None:
+                try:
+                    rendered_plot = render_plot(trajectory, plot_path)
+                    if not args.quiet:
+                        print(f"[glass-street] Saved 5-year plot to {rendered_plot}", file=sys.stderr)
+                except Exception as exc:
+                    print(f"[glass-street] warning: failed to render plot: {exc}", file=sys.stderr)
+            else:
+                print(
+                    "[glass-street] warning: no glass-street-trajectory JSON block found; skipping plot.",
+                    file=sys.stderr,
+                )
+
+        report_to_save = report
         if save_path is not None:
+            if rendered_plot is not None:
+                try:
+                    rel_plot = rendered_plot.relative_to(save_path.parent)
+                    img_ref = f"./{rel_plot.as_posix()}"
+                except ValueError:
+                    img_ref = str(rendered_plot)
+                lines = report.splitlines()
+                if lines and lines[0].startswith("# "):
+                    lines.insert(1, f"\n![5-Year Zero-Privacy Stock Trajectory]({img_ref})")
+                    report_to_save = "\n".join(lines)
+                else:
+                    report_to_save = f"![5-Year Zero-Privacy Stock Trajectory]({img_ref})\n\n{report}"
             save_path.parent.mkdir(parents=True, exist_ok=True)
-            save_path.write_text(report + "\n", encoding="utf-8")
+            save_path.write_text(report_to_save + "\n", encoding="utf-8")
             if not args.quiet:
                 print(f"[glass-street] Saved report to {save_path}", file=sys.stderr)
+
+        if args.open_plot and rendered_plot is not None:
+            opener = shutil.which("open") or shutil.which("xdg-open")
+            if opener:
+                subprocess.Popen([opener, str(rendered_plot)])
 
         print(report)
         return 0

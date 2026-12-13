@@ -115,6 +115,35 @@ Produce a crisp, high-signal report with **exact sections**:
 
 ## Strongest Counter-Thesis (How This Call Could Be Wrong)
 - Concise, steelmanned objection to your own verdict.
+
+## 5-Year Trajectory Data
+Include a single valid JSON block tagged `glass-street-trajectory` representing the simulated 5-year indexed stock trajectory (normalized so **Today = 100**). Ensure all numbers are strictly consistent with the Day-1, Year-1, Year-5, and ZK-Patch estimates in your header table above.
+
+Use **exact labels**: `["Today", "Day 1", "M3", "M6", "Y1", "Y2", "Y3", "Y4", "Y5"]`.
+- `zero_privacy`: base-case indexed price under 0-privacy (`100` at `"Today"`).
+- `low` / `high`: plausible uncertainty band around `zero_privacy` (`low <= zero_privacy <= high`, all `100` at `"Today"`, `>= 1`).
+- `zk_patch`: indexed price if selective Zero-Knowledge proofs are patched in (`100` at `"Today"`).
+- `baseline`: status-quo normal-world reference trajectory (`100` at `"Today"`, e.g. steady ~8%/yr compounding to ~147 at `"Y5"`).
+- `event`: optional short (2–5 word) inflection label on at most 3 key points (use `null` for the rest).
+
+```json glass-street-trajectory
+{
+  "ticker": "TICKER",
+  "company": "Company Name",
+  "verdict": "LONG",
+  "points": [
+    {"label": "Today", "zero_privacy": 100, "low": 100, "high": 100, "zk_patch": 100, "baseline": 100, "event": null},
+    {"label": "Day 1", "zero_privacy": 110, "low": 103, "high": 118, "zk_patch": 110, "baseline": 100, "event": "Shock repricing"},
+    {"label": "M3", "zero_privacy": 105, "low": 94, "high": 118, "zk_patch": 108, "baseline": 102, "event": null},
+    {"label": "M6", "zero_privacy": 98, "low": 84, "high": 115, "zk_patch": 105, "baseline": 104, "event": null},
+    {"label": "Y1", "zero_privacy": 102, "low": 82, "high": 124, "zk_patch": 114, "baseline": 108, "event": "Incentive trough"},
+    {"label": "Y2", "zero_privacy": 125, "low": 96, "high": 158, "zk_patch": 135, "baseline": 117, "event": null},
+    {"label": "Y3", "zero_privacy": 152, "low": 115, "high": 195, "zk_patch": 162, "baseline": 126, "event": "New equilibrium"},
+    {"label": "Y4", "zero_privacy": 178, "low": 132, "high": 225, "zk_patch": 188, "baseline": 136, "event": null},
+    {"label": "Y5", "zero_privacy": 205, "low": 155, "high": 255, "zk_patch": 215, "baseline": 147, "event": null}
+  ]
+}
+```
 ```
 
 Be incisive, concrete, and non-generic. Never pad with disclaimers or boilerplate.
