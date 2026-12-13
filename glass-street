@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GlassStreet CLI — Quantitative, research-backed stock evaluator under the Zero-Privacy scenario."""
+"""Glass Street CLI — Quantitative, research-backed stock evaluator under the Zero-Privacy scenario."""
 
 from __future__ import annotations
 
@@ -426,7 +426,7 @@ def main(argv: list[str] | None = None) -> int:
         if show_spinner:
             spinner.start()
         else:
-            print(f"GlassStreet: fetching fundamentals & evaluating {stock}...", file=sys.stderr)
+            print(f"Glass Street: fetching fundamentals & evaluating {stock}...", file=sys.stderr)
 
     # Stage 1: Fetch verified SEC EDGAR XBRL + Yahoo Finance live data.
     dossier: dict[str, Any] = {"query": stock, "ticker": stock.upper(), "company_name": stock, "market": {}, "sec": {}, "ratios": {}}

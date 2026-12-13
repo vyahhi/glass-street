@@ -1,4 +1,4 @@
-# GlassStreet
+# Glass Street
 
 A minimal CLI agent powered by **Codex** + [`agent.md`](./agent.md) that evaluates the future of any public stock (or private company) under the **Zero-Privacy Scenario**—where all private information becomes universally accessible and continuously queryable by AI agents.
 

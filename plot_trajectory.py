@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a 5-year Zero-Privacy stock trajectory plot from a GlassStreet Markdown report."""
+"""Render a 5-year Zero-Privacy stock trajectory plot from a Glass Street Markdown report."""
 
 from __future__ import annotations
 
@@ -338,7 +338,7 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
     fig.text(
         0.065,
         0.025,
-        "GlassStreet · Zero-Privacy Mechanism-Design Simulation (Thought experiment — not financial advice)",
+        "Glass Street · Zero-Privacy Mechanism-Design Simulation (Thought experiment — not financial advice)",
         color="#64748b",
         fontsize=8.0,
         va="bottom",

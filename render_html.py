@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a self-contained, interactive dark-mode HTML report from a GlassStreet Markdown report."""
+"""Render a self-contained, interactive dark-mode HTML report from a Glass Street Markdown report."""
 
 from __future__ import annotations
 
@@ -152,7 +152,7 @@ def _split_document(markdown: str) -> tuple[str, str | None, dict[str, str], lis
     )
 
     lines = cleaned.splitlines()
-    title = "GlassStreet Report"
+    title = "Glass Street Report"
     metrics: dict[str, str] = {}
     sections: list[tuple[str, list[str]]] = []
 
@@ -491,7 +491,7 @@ def render_html_report(
     *,
     png_path: Path | None = None,
 ) -> Path:
-    """Render a standalone interactive HTML report from a GlassStreet Markdown string."""
+    """Render a standalone interactive HTML report from a Glass Street Markdown string."""
     title, thesis, metrics, sections = _split_document(markdown)
     trajectory = extract_trajectory(markdown)
 
@@ -619,7 +619,7 @@ def render_html_report(
             + raw_json_drawer
         )
 
-    clean_title = re.sub(r"^GlassStreet Report:\s*", "", title).strip()
+    clean_title = re.sub(r"^Glass\s*Street Report:\s*", "", title).strip()
 
     page = f"""<!DOCTYPE html>
 <html lang="en">
@@ -1180,7 +1180,7 @@ def render_html_report(
   <div class="wrap">
     <header class="hero">
       <div>
-        <div class="eyebrow">GlassStreet &middot; Zero-Privacy Equity Research</div>
+        <div class="eyebrow">Glass Street &middot; Zero-Privacy Equity Research</div>
         <h1>{html.escape(clean_title)}</h1>
         {moat_pill_html}
       </div>
@@ -1194,7 +1194,7 @@ def render_html_report(
     {deep_block_html}
 
     <footer>
-      GlassStreet &middot; Zero-Privacy Mechanism-Design Simulation (Thought experiment &mdash; not financial advice)
+      Glass Street &middot; Zero-Privacy Mechanism-Design Simulation (Thought experiment &mdash; not financial advice)
     </footer>
   </div>
 

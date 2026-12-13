@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic EV->Equity valuation & 1,000-path Monte Carlo engine for GlassStreet."""
+"""Deterministic EV->Equity valuation & 1,000-path Monte Carlo engine for Glass Street."""
 
 from __future__ import annotations
 

@@ -16,7 +16,7 @@ from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent
 CACHE_DIR = ROOT_DIR / ".cache"
-SEC_HEADERS = {"User-Agent": "GlassStreet Research research@glassstreet.local"}
+SEC_HEADERS = {"User-Agent": "Glass Street Research research@glassstreet.local"}
 YF_HEADERS = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"}
 CACHE_TTL_SEC = 6 * 3600
 
