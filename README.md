@@ -19,21 +19,18 @@ Requires Python 3.10+ and the [`codex`](https://github.com/openai/codex) CLI ins
 Each run:
 1. Loads the Zero-Privacy economic & game-theory framework from [`agent.md`](./agent.md).
 2. Invokes `codex --search exec` in read-only, ephemeral mode to ground on the company's real business model and score it across **8 structural forces**.
-3. Prints a structured Markdown equity research memo to stdout, renders both a **5-year stock trajectory PNG** and a **self-contained interactive browser HTML report** (with hover tooltips, series toggles, KPI cards, and diverging `-5..+5` scorecard bars), and saves `.md`, `.png`, and `.html` under `./reports/`.
+3. Prints a structured Markdown equity research memo to stdout, renders both a **5-year stock trajectory PNG** and a **self-contained interactive browser HTML report** (with hover tooltips, KPI cards, plain-English takeaways first, and diverging `-5..+5` scorecard bars), and saves `.md`, `.png`, and `.html` under `./reports/`.
 
 ---
 
 ## Options
 
 ```bash
-# Emphasize the "Selective ZK-Proofs Legalized" counterfactual
-./glass-street UNH --zk
-
 # Add a Cambridge, MA / Kendall Square ecosystem lens
 ./glass-street MRNA --cambridge
 
 # Pass extra custom context or a hypothesis
-./glass-street EFX --context "Assume EU passes strict ZK credit scoring in Year 2"
+./glass-street EFX --context "Focus on The Work Number income verification business"
 
 # Override the Codex model
 ./glass-street NVDA -m gpt-5.4

@@ -129,18 +129,11 @@ def build_prompt(
     agent_instructions: str,
     stock: str,
     *,
-    zk_focus: bool = False,
     cambridge_lens: bool = False,
     extra_context: str | None = None,
 ) -> str:
     today = dt.date.today().isoformat()
     modifiers: list[str] = []
-    if zk_focus:
-        modifiers.append(
-            "- **Scenario Modifier (ZK Legalized):** Assume selective Zero-Knowledge proofs "
-            "(ZK solvency, ZK risk-blinding, ZK credentials, ZK pre-filing timestamps) are rapidly "
-            "deployed within 12–24 months. Weight the Year-5 Equilibrium heavily on post-ZK dynamics."
-        )
     if cambridge_lens:
         modifiers.append(
             "- **Local Lens (Cambridge, MA / Kendall Square):** Highlight concrete second-order "
@@ -186,11 +179,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         type=Path,
         default=DEFAULT_PROMPT_PATH,
         help=f"Path to agent prompt markdown file (default: {DEFAULT_PROMPT_PATH.name}).",
-    )
-    parser.add_argument(
-        "--zk",
-        action="store_true",
-        help="Emphasize the 'Selective ZK-Proofs Legalized' scenario variant.",
     )
     parser.add_argument(
         "--cambridge",
@@ -281,15 +269,13 @@ def main(argv: list[str] | None = None) -> int:
     full_prompt = build_prompt(
         agent_instructions,
         stock,
-        zk_focus=args.zk,
         cambridge_lens=args.cambridge,
         extra_context=args.context,
     )
 
     save_path: Path | None = None
     timestamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    suffix = "-zk" if args.zk else ""
-    base_stem = f"{slugify(stock)}{suffix}-{timestamp}"
+    base_stem = f"{slugify(stock)}-{timestamp}"
 
     if args.output is not None:
         save_path = args.output.expanduser().resolve()
@@ -351,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
         tmp_output.unlink(missing_ok=True)
         return 0
 
-    scenario_tag = "zero-privacy + ZK scenario" if args.zk else "zero-privacy scenario"
+    scenario_tag = "zero-privacy scenario"
     err_color = _use_color(sys.stderr)
     out_tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
     err_tty = bool(getattr(sys.stderr, "isatty", lambda: False)())

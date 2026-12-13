@@ -98,7 +98,6 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
     zp = [float(p["zero_privacy"]) for p in points]
     low = [float(p.get("low", p["zero_privacy"])) for p in points]
     high = [float(p.get("high", p["zero_privacy"])) for p in points]
-    zk = [float(p["zk_patch"]) for p in points] if all("zk_patch" in p and p["zk_patch"] is not None for p in points) else None
     base = [float(p["baseline"]) for p in points] if all("baseline" in p and p["baseline"] is not None for p in points) else None
 
     ticker = str(data.get("ticker", "STOCK")).upper()
@@ -119,7 +118,6 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
     grid_color = "#1f2937"
     text_primary = "#f8fafc"
     text_muted = "#94a3b8"
-    zk_color = "#38bdf8"
     base_color = "#64748b"
 
     fig, ax = plt.subplots(figsize=(11.2, 6.4), dpi=180)
@@ -128,8 +126,6 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
 
     # Compute y-axis bounds with breathing room for annotations.
     all_vals = zp + low + high + [100.0]
-    if zk:
-        all_vals += zk
     if base:
         all_vals += base
     y_min_raw = min(all_vals)
@@ -166,22 +162,8 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
             linestyle=":",
             marker="o",
             markersize=3.2,
-            label="Status-Quo Baseline",
+            label="Normal Baseline",
             zorder=3,
-        )
-
-    # ZK-Patch counterfactual.
-    if zk:
-        ax.plot(
-            x,
-            zk,
-            color=zk_color,
-            linewidth=2.2,
-            linestyle="--",
-            marker="s",
-            markersize=4.2,
-            label="With Selective ZK Proofs",
-            zorder=4,
         )
 
     # Main 0-privacy curve (subtle glow + sharp foreground).
@@ -200,18 +182,17 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
         zorder=5,
     )
 
-    # Inflection event annotations (up to 3, avoiding collisions with ZK/baseline curves).
+    # Inflection event annotations (up to 3, avoiding collisions with baseline curve).
     events = [(i, str(p["event"]).strip()) for i, p in enumerate(points) if p.get("event")]
     for idx_e, (pi, ev_text) in enumerate(events[:3]):
         xi = x[pi]
         yi = zp[pi]
         above = (idx_e % 2 == 0)
-        # Prefer the side away from the ZK curve if it sits right above/below this point.
-        if zk is not None:
-            gap_above = zk[pi] - yi
-            if 0 < gap_above < span * 0.25:
+        if base is not None:
+            gap_above = base[pi] - yi
+            if 0 < gap_above < span * 0.22:
                 above = False
-            elif -span * 0.25 < gap_above < 0:
+            elif -span * 0.22 < gap_above < 0:
                 above = True
         if yi > (y_min + (y_max - y_min) * 0.78):
             above = False
@@ -257,8 +238,6 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
     endpoints: list[tuple[str, float, str]] = [
         (f"0-Privacy  {zp[-1]:.0f} ({_fmt_delta(zp[-1])})", zp[-1], main_color)
     ]
-    if zk:
-        endpoints.append((f"With ZK  {zk[-1]:.0f} ({_fmt_delta(zk[-1])})", zk[-1], zk_color))
     if base:
         endpoints.append((f"Baseline  {base[-1]:.0f} ({_fmt_delta(base[-1])})", base[-1], "#94a3b8"))
 

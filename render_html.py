@@ -457,8 +457,8 @@ def render_html_report(
     accent, badge_bg, badge_border = _verdict_palette(verdict)
     moat = metrics.get("Primary Moat", "").strip()
 
-    # Build clean 5-column KPI strip with crisp single-line labels.
-    kpi_keys = ["Day-1 Shock", "Year-1", "Year-5", "With ZK (Yr 5)", "Confidence"]
+    # Build clean 4-column KPI strip with crisp single-line labels.
+    kpi_keys = ["Day-1 Shock", "Year-1", "Year-5", "Confidence"]
     kpi_html_parts: list[str] = []
     for k in kpi_keys:
         if k not in metrics:
@@ -470,8 +470,6 @@ def render_html_report(
                 val_cls += " pos"
             elif val.strip().startswith("-"):
                 val_cls += " neg"
-        elif k == "With ZK (Yr 5)":
-            val_cls += " zk"
         kpi_html_parts.append(
             f'<div class="kpi-card">'
             f'<div class="kpi-label">{html.escape(k)}</div>'
@@ -522,7 +520,6 @@ def render_html_report(
           <div class="chart-legend" aria-label="Chart legend">
             <span class="legend-item"><span class="swatch swatch-main"></span>Zero-Privacy</span>
             <span class="legend-item"><span class="swatch swatch-band"></span>Uncertainty Range</span>
-            <span class="legend-item"><span class="swatch swatch-zk"></span>With ZK Proofs (selective privacy)</span>
             <span class="legend-item"><span class="swatch swatch-base"></span>Normal Baseline</span>
           </div>
           <div class="chart-stage" id="chart-stage">
@@ -688,16 +685,13 @@ def render_html_report(
     }}
     .kpi-grid {{
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 12px;
       margin-bottom: 18px;
     }}
-    @media (max-width: 780px) {{
+    @media (max-width: 720px) {{
       .kpi-grid {{
         grid-template-columns: repeat(2, minmax(0, 1fr));
-      }}
-      .kpi-card:last-child:nth-child(odd) {{
-        grid-column: 1 / -1;
       }}
     }}
     .kpi-card {{
@@ -1173,7 +1167,6 @@ def render_html_report(
       const vals = [100];
       pts.forEach(p => {{
         vals.push(p.zero_privacy, p.low ?? p.zero_privacy, p.high ?? p.zero_privacy);
-        if (p.zk_patch != null) vals.push(p.zk_patch);
         if (p.baseline != null) vals.push(p.baseline);
       }});
       const rawMin = Math.min(...vals);
@@ -1233,13 +1226,6 @@ def render_html_report(
         pts.forEach((p, i) => svg.appendChild(el("circle", {{ cx: xPos(i), cy: yPos(p.baseline), r: 3, fill: "#64748b" }})));
       }}
 
-      // With ZK Proofs
-      if (pts.every(p => p.zk_patch != null)) {{
-        const d = pts.map((p, i) => `${{i === 0 ? "M" : "L"}}${{xPos(i)}} ${{yPos(p.zk_patch)}}`).join(" ");
-        svg.appendChild(el("path", {{ d, fill: "none", stroke: "#38bdf8", "stroke-width": 2.4, "stroke-dasharray": "8 5" }}));
-        pts.forEach((p, i) => svg.appendChild(el("rect", {{ x: xPos(i) - 3.5, y: yPos(p.zk_patch) - 3.5, width: 7, height: 7, rx: 1.5, fill: "#38bdf8" }})));
-      }}
-
       // Main 0-Privacy curve
       const dMain = pts.map((p, i) => `${{i === 0 ? "M" : "L"}}${{xPos(i)}} ${{yPos(p.zero_privacy)}}`).join(" ");
       svg.appendChild(el("path", {{ d: dMain, fill: "none", stroke: MAIN_COLOR, "stroke-width": 7, "stroke-opacity": 0.16 }}));
@@ -1255,10 +1241,10 @@ def render_html_report(
         const xi = xPos(item.i);
         const yi = yPos(item.p.zero_privacy);
         let above = idx % 2 === 0;
-        if (item.p.zk_patch != null) {{
-          const gapAbove = item.p.zk_patch - item.p.zero_privacy;
-          if (gapAbove > 0 && gapAbove < span * 0.25) above = false;
-          else if (gapAbove < 0 && gapAbove > -span * 0.25) above = true;
+        if (item.p.baseline != null) {{
+          const gapAbove = item.p.baseline - item.p.zero_privacy;
+          if (gapAbove > 0 && gapAbove < span * 0.22) above = false;
+          else if (gapAbove < 0 && gapAbove > -span * 0.22) above = true;
         }}
         if (yi < pad.top + 52) above = false;
         if (yi > H - pad.bottom - 52) above = true;
@@ -1290,9 +1276,6 @@ def render_html_report(
       const ends = [
         {{ text: `0-Privacy ${{Math.round(last.zero_privacy)}} (${{fmtDelta(last.zero_privacy)}})`, y: yPos(last.zero_privacy), color: MAIN_COLOR }},
       ];
-      if (last.zk_patch != null) {{
-        ends.push({{ text: `With ZK ${{Math.round(last.zk_patch)}} (${{fmtDelta(last.zk_patch)}})`, y: yPos(last.zk_patch), color: "#38bdf8" }});
-      }}
       if (last.baseline != null) {{
         ends.push({{ text: `Baseline ${{Math.round(last.baseline)}} (${{fmtDelta(last.baseline)}})`, y: yPos(last.baseline), color: "#94a3b8" }});
       }}
@@ -1328,9 +1311,6 @@ def render_html_report(
           let rows = `<div class="tt-row"><span style="color:${{MAIN_COLOR}}">Zero-Privacy</span><strong>${{Math.round(p.zero_privacy)}} (${{fmtDelta(p.zero_privacy)}})</strong></div>`;
           if (p.low != null && p.high != null) {{
             rows += `<div class="tt-row"><span style="color:#94a3b8">Range</span><span>${{Math.round(p.low)}} &ndash; ${{Math.round(p.high)}}</span></div>`;
-          }}
-          if (p.zk_patch != null) {{
-            rows += `<div class="tt-row"><span style="color:#38bdf8">With ZK Proofs</span><strong>${{Math.round(p.zk_patch)}} (${{fmtDelta(p.zk_patch)}})</strong></div>`;
           }}
           if (p.baseline != null) {{
             rows += `<div class="tt-row"><span style="color:#94a3b8">Baseline</span><span>${{Math.round(p.baseline)}} (${{fmtDelta(p.baseline)}})</span></div>`;
