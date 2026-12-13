@@ -570,7 +570,7 @@ def render_html_report(
           <div class="chart-legend" aria-label="Chart legend">
             <span class="legend-item"><span class="swatch swatch-main"></span>Zero-Privacy</span>
             <span class="legend-item"><span class="swatch swatch-band"></span>Uncertainty Range</span>
-            <span class="legend-item"><span class="swatch swatch-base"></span>Normal Baseline</span>
+            <span class="legend-item"><span class="swatch swatch-base"></span>Status Quo (With Privacy)</span>
           </div>
           <div class="chart-stage" id="chart-stage">
             <svg id="trajectory-svg" viewBox="0 0 960 420" role="img" aria-label="5-Year Zero-Privacy Stock Trajectory"></svg>
@@ -1361,7 +1361,7 @@ def render_html_report(
         {{ text: `0-Privacy ${{Math.round(last.zero_privacy)}} (${{fmtDelta(last.zero_privacy)}})`, y: yPos(last.zero_privacy), color: MAIN_COLOR }},
       ];
       if (last.baseline != null) {{
-        ends.push({{ text: `Baseline ${{Math.round(last.baseline)}} (${{fmtDelta(last.baseline)}})`, y: yPos(last.baseline), color: "#94a3b8" }});
+        ends.push({{ text: `Status Quo ${{Math.round(last.baseline)}} (${{fmtDelta(last.baseline)}})`, y: yPos(last.baseline), color: "#94a3b8" }});
       }}
       ends.sort((a, b) => a.y - b.y);
       for (let k = 1; k < ends.length; k++) {{
@@ -1397,7 +1397,7 @@ def render_html_report(
             rows += `<div class="tt-row"><span style="color:#94a3b8">Range</span><span>${{Math.round(p.low)}} &ndash; ${{Math.round(p.high)}}</span></div>`;
           }}
           if (p.baseline != null) {{
-            rows += `<div class="tt-row"><span style="color:#94a3b8">Baseline</span><span>${{Math.round(p.baseline)}} (${{fmtDelta(p.baseline)}})</span></div>`;
+            rows += `<div class="tt-row"><span style="color:#94a3b8">Status Quo</span><span>${{Math.round(p.baseline)}} (${{fmtDelta(p.baseline)}})</span></div>`;
           }}
           if (p.event) {{
             rows += `<div class="tt-event">${{p.event}}</div>`;

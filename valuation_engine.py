@@ -85,7 +85,14 @@ def run_valuation_engine(
         ev0 = 100.0
         ev_to_eq = 1.0
 
-    baseline_cagr = _clamp(model_spec.get("baseline_cagr_pct", 8.0), 4.0, 12.0) / 100.0
+    capm_default = mkt.get("capm_cost_of_equity_pct")
+    raw_cagr = model_spec.get("baseline_cagr_pct")
+    if raw_cagr is not None:
+        baseline_cagr = _clamp(raw_cagr, 4.0, 13.0) / 100.0
+    elif capm_default is not None:
+        baseline_cagr = _clamp(capm_default, 5.0, 13.0) / 100.0
+    else:
+        baseline_cagr = 0.08
     day1_overshoot = _clamp(model_spec.get("day1_overshoot_factor", 0.90), 0.35, 1.55)
     trough_year = _clamp(model_spec.get("trough_year", 0.85), 0.20, 2.50)
     trough_drag = _clamp(model_spec.get("trough_drag_pct", 0.0), -45.0, 25.0) / 100.0
@@ -156,6 +163,7 @@ def run_valuation_engine(
     p50_map: dict[str, float] = {}
     p90_map: dict[str, float] = {}
     base_map: dict[str, float] = {}
+    y5_sim_idx: np.ndarray | None = None
 
     for label, t in HORIZONS:
         base_idx = 100.0 * ((1.0 + baseline_cagr) ** t)
@@ -189,6 +197,8 @@ def run_valuation_engine(
             ev_zp_t = ev_base_t * sim_ev_mult_t
             eq_zp_t = np.maximum(0.0, ev_zp_t - net_debt)
             idx_t = 100.0 * (eq_zp_t / market_cap)
+            if label == "Y5":
+                y5_sim_idx = idx_t
 
             p10 = float(np.percentile(idx_t, 10))
             p50 = float(np.percentile(idx_t, 50))
@@ -236,14 +246,44 @@ def run_valuation_engine(
     price_target_low = (price * (p10_map["Y5"] / 100.0)) if price else None
     price_target_high = (price * (p90_map["Y5"] / 100.0)) if price else None
 
+    # Monte Carlo risk probabilities & statistical confidence calibration.
+    if y5_sim_idx is not None:
+        prob_beat_base = float(np.mean(y5_sim_idx > y5_base) * 100.0)
+        prob_positive = float(np.mean(y5_sim_idx > 100.0) * 100.0)
+        prob_severe_loss = float(np.mean(y5_sim_idx < 50.0) * 100.0)
+        prob_near_base = float(np.mean(np.abs(y5_sim_idx / y5_base - 1.0) <= 0.25) * 100.0)
+    else:
+        prob_beat_base = 50.0
+        prob_positive = 50.0
+        prob_severe_loss = 0.0
+        prob_near_base = 50.0
+
+    if verdict in ("STRONG LONG", "LONG"):
+        dir_cert = prob_beat_base
+    elif verdict in ("SHORT", "EXTINCTION SHORT"):
+        dir_cert = 100.0 - prob_beat_base
+    else:
+        dir_cert = prob_near_base
+
+    if dir_cert >= 82.0:
+        calibrated_confidence = "High"
+    elif dir_cert >= 62.0:
+        calibrated_confidence = "Medium"
+    else:
+        calibrated_confidence = "Low"
+
     trajectory = {
         "ticker": ticker,
         "company": company,
         "verdict": verdict,
+        "baseline_cagr_pct": round(baseline_cagr * 100.0, 1),
         "current_price": round(price, 2) if price else None,
         "y5_price_p50": round(price_target_y5, 2) if price_target_y5 else None,
         "y5_price_p10": round(price_target_low, 2) if price_target_low else None,
         "y5_price_p90": round(price_target_high, 2) if price_target_high else None,
+        "prob_beat_baseline_pct": round(prob_beat_base, 1),
+        "prob_positive_pct": round(prob_positive, 1),
+        "prob_severe_loss_pct": round(prob_severe_loss, 1),
         "points": points,
     }
 
@@ -251,10 +291,15 @@ def run_valuation_engine(
         "ticker": ticker,
         "company": company,
         "verdict": verdict,
+        "confidence": calibrated_confidence,
         "ev_to_equity": round(ev_to_eq, 2),
+        "baseline_cagr_pct": round(baseline_cagr * 100.0, 1),
         "weighted_structural_ev_impact_pct": round(det_ev_impact_y5_pct, 1),
         "y5_vs_baseline_pct": round(rel_vs_base_pct, 1),
         "y5_vs_today_pct": round(y5_p50 - 100.0, 1),
+        "prob_beat_baseline_pct": round(prob_beat_base, 1),
+        "prob_positive_pct": round(prob_positive, 1),
+        "prob_severe_loss_pct": round(prob_severe_loss, 1),
         "day1_range": _fmt_range("Day 1"),
         "year1_range": _fmt_range("Y1"),
         "year5_range": _fmt_range("Y5"),
@@ -265,12 +310,13 @@ def run_valuation_engine(
 
 def reconcile_report_markdown(markdown: str, engine_result: dict[str, Any], dossier: dict[str, Any]) -> str:
     """Sync header KPI table, inject verified Valuation Bridge math, and replace trajectory JSON with Monte Carlo output."""
-    # 1. Replace header table metrics so verdict and ranges exactly match Monte Carlo P10–P90.
+    # 1. Replace header table metrics so verdict, confidence, and ranges exactly match Monte Carlo P10–P90.
     replacements = {
         "Verdict": f"`{engine_result['verdict']}`",
         "Day-1 Shock": engine_result["day1_range"],
         "Year-1": engine_result["year1_range"],
         "Year-5": engine_result["year5_range"],
+        "Confidence": f"`{engine_result['confidence']}`",
     }
     lines = markdown.splitlines()
     for i, line in enumerate(lines):
@@ -306,7 +352,10 @@ def reconcile_report_markdown(markdown: str, engine_result: dict[str, Any], doss
 
     bridge_section = (
         "## Deep Dive: Quantitative Valuation Bridge (1,000-Path Monte Carlo)\n"
-        f"*Anchored to live SEC EDGAR + Yahoo Finance fundamentals (`EV/Equity = {ev_eq:.2f}x`){price_note}. "
+        f"*Anchored to live SEC EDGAR + Yahoo Finance fundamentals (`EV/Equity = {ev_eq:.2f}x`, Status-Quo Baseline `{engine_result['baseline_cagr_pct']:.1f}%/yr`){price_note}. "
+        f"Monte Carlo odds: **P(Beat Status Quo) = {engine_result['prob_beat_baseline_pct']:.0f}%** · "
+        f"**P(Gain vs. Today) = {engine_result['prob_positive_pct']:.0f}%** · "
+        f"**P(>50% Loss) = {engine_result['prob_severe_loss_pct']:.0f}%**. "
         "Segment EV impact = `(1+ΔRev)×(1+ΔMargin)×(1+ΔMultiple) − 1`.*\n\n"
         "| Business Segment | EV Weight | Calibrated Drivers & Research Basis | Yr-5 EV Impact vs. Baseline |\n"
         "| :--- | :---: | :--- | :---: |\n"

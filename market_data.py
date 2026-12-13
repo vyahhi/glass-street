@@ -212,15 +212,67 @@ def _latest_instant(facts_root: dict[str, Any], ns_tags: list[tuple[str, str]], 
     return val, end_s, form
 
 
+def _annual_series(us_gaap: dict[str, Any], tags: list[str], max_years: int = 4) -> list[tuple[str, float]]:
+    """Return sorted [(end_date, val), ...] for full-year 10-K/20-F periods across candidate tags."""
+    by_year: dict[str, tuple[str, int, float]] = {}
+    for priority, tag in enumerate(tags):
+        if tag not in us_gaap:
+            continue
+        units = us_gaap[tag].get("units", {})
+        usd_list = units.get("USD") or next(iter(units.values()), [])
+        for item in usd_list:
+            form = str(item.get("form", ""))
+            if form not in ("10-K", "10-K/A", "20-F", "20-F/A"):
+                continue
+            start = _parse_date(item.get("start"))
+            end = _parse_date(item.get("end"))
+            if not start or not end:
+                continue
+            if not (330 <= (end - start).days <= 385):
+                continue
+            end_s = str(item.get("end", ""))
+            yr_key = end_s[:4]
+            filed = str(item.get("filed", ""))
+            cur = by_year.get(yr_key)
+            if cur is None or (filed, -priority) > (cur[0], cur[1]):
+                by_year[yr_key] = (filed, -priority, float(item["val"]))
+    ordered = sorted((yr, rec[2]) for yr, rec in by_year.items())
+    return ordered[-max_years:]
+
+
+def _fetch_spy_monthly_returns() -> dict[int, float]:
+    """Fetch 5-year monthly log returns for SPY keyed by YYYYMM for Beta calculation."""
+    url = "https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=5y&interval=1mo"
+    try:
+        data = _cached_json("yf_SPY_5y.json", url, headers=YF_HEADERS, ttl=6 * 3600)
+        res = data["chart"]["result"][0]
+        ts_list = res.get("timestamp", [])
+        closes = res.get("indicators", {}).get("quote", [{}])[0].get("close", [])
+        pairs = [(t, c) for t, c in zip(ts_list, closes) if t is not None and c is not None and c > 0]
+        rets: dict[int, float] = {}
+        for i in range(1, len(pairs)):
+            t_cur, c_cur = pairs[i]
+            _, c_prev = pairs[i - 1]
+            d = dt.datetime.fromtimestamp(t_cur, tz=dt.timezone.utc)
+            ym = d.year * 100 + d.month
+            rets[ym] = math.log(c_cur / c_prev)
+        return rets
+    except Exception:
+        return {}
+
+
 def fetch_yahoo_market(ticker: str) -> dict[str, Any]:
-    """Fetch live price, 52w range, 1y/5y returns, and annualized volatility from Yahoo Finance."""
+    """Fetch live price, 52w range, 1y/5y returns, volatility, and 5Y Beta vs. SPY from Yahoo Finance."""
     encoded = urllib.parse.quote(ticker.upper())
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded}?range=5y&interval=1mo"
     try:
         data = _cached_json(f"yf_{re.sub(r'[^A-Za-z0-9_-]', '_', ticker.upper())}.json", url, headers=YF_HEADERS, ttl=1800)
         res = data["chart"]["result"][0]
         meta = res.get("meta", {})
-        closes = [c for c in res.get("indicators", {}).get("quote", [{}])[0].get("close", []) if c is not None and c > 0]
+        ts_list = res.get("timestamp", [])
+        raw_closes = res.get("indicators", {}).get("quote", [{}])[0].get("close", [])
+        pairs = [(t, c) for t, c in zip(ts_list, raw_closes) if t is not None and c is not None and c > 0]
+        closes = [c for _, c in pairs]
         price = float(meta.get("regularMarketPrice") or (closes[-1] if closes else 0.0))
 
         ret_1y = None
@@ -232,12 +284,34 @@ def fetch_yahoo_market(ticker: str) -> dict[str, Any]:
             cagr_5y = ((price / closes[0]) ** (1.0 / yrs) - 1.0) * 100.0
 
         ann_vol = None
-        if len(closes) >= 12:
-            log_rets = [math.log(closes[i] / closes[i - 1]) for i in range(1, len(closes)) if closes[i - 1] > 0]
+        beta_spy = None
+        if len(pairs) >= 12:
+            stock_rets: dict[int, float] = {}
+            log_rets: list[float] = []
+            for i in range(1, len(pairs)):
+                t_cur, c_cur = pairs[i]
+                _, c_prev = pairs[i - 1]
+                lr = math.log(c_cur / c_prev)
+                log_rets.append(lr)
+                d = dt.datetime.fromtimestamp(t_cur, tz=dt.timezone.utc)
+                stock_rets[d.year * 100 + d.month] = lr
             if len(log_rets) >= 6:
                 mean_r = sum(log_rets) / len(log_rets)
                 var = sum((r - mean_r) ** 2 for r in log_rets) / (len(log_rets) - 1)
                 ann_vol = math.sqrt(var * 12.0) * 100.0
+            spy_rets = _fetch_spy_monthly_returns()
+            common = sorted(set(stock_rets.keys()) & set(spy_rets.keys()))
+            if len(common) >= 18:
+                xs = [spy_rets[m] for m in common]
+                ys = [stock_rets[m] for m in common]
+                mx = sum(xs) / len(xs)
+                my = sum(ys) / len(ys)
+                cov = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (len(xs) - 1)
+                var_x = sum((x - mx) ** 2 for x in xs) / (len(xs) - 1)
+                if var_x > 1e-9:
+                    beta_spy = cov / var_x
+
+        capm_ke = (4.2 + max(0.35, min(2.4, beta_spy)) * 4.8) if beta_spy is not None else None
 
         return {
             "symbol": meta.get("symbol", ticker.upper()),
@@ -250,6 +324,8 @@ def fetch_yahoo_market(ticker: str) -> dict[str, Any]:
             "return_1y_pct": round(ret_1y, 1) if ret_1y is not None else None,
             "cagr_5y_pct": round(cagr_5y, 1) if cagr_5y is not None else None,
             "annualized_vol_pct": round(ann_vol, 1) if ann_vol is not None else None,
+            "beta_5y_spy": round(beta_spy, 2) if beta_spy is not None else None,
+            "capm_cost_of_equity_pct": round(capm_ke, 1) if capm_ke is not None else None,
         }
     except Exception:
         return {}
@@ -334,6 +410,35 @@ def fetch_sec_fundamentals(query: str, ticker_hint: str) -> dict[str, Any]:
         us_gaap,
         ["NetCashProvidedByUsedInOperatingActivities"],
     )
+    interest_exp = _latest_ttm_or_annual(
+        us_gaap,
+        ["InterestExpense", "InterestExpenseDebt", "InterestIncomeExpenseNet"],
+    )
+    da = _latest_ttm_or_annual(
+        us_gaap,
+        ["DepreciationDepletionAndAmortization", "DepreciationAndAmortization", "Depreciation"],
+    )
+
+    rev_hist = _annual_series(
+        us_gaap,
+        [
+            "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "Revenues",
+            "SalesRevenueNet",
+            "RevenueFromContractWithCustomerIncludingAssessedTax",
+        ],
+    )
+    opinc_hist = _annual_series(us_gaap, ["OperatingIncomeLoss"])
+    rev_cagr_3y = None
+    if len(rev_hist) >= 3 and rev_hist[0][1] > 0 and rev_hist[-1][1] > 0:
+        span_yrs = max(1, int(rev_hist[-1][0]) - int(rev_hist[0][0]))
+        rev_cagr_3y = ((rev_hist[-1][1] / rev_hist[0][1]) ** (1.0 / span_yrs) - 1.0) * 100.0
+
+    margin_trend: list[str] = []
+    op_by_yr = dict(opinc_hist)
+    for yr, rv in rev_hist[-3:]:
+        if rv > 0 and yr in op_by_yr:
+            margin_trend.append(f"{yr}: {op_by_yr[yr] / rv * 100.0:.1f}%")
 
     cash = _latest_instant(
         facts,
@@ -388,6 +493,22 @@ def fetch_sec_fundamentals(query: str, ticker_hint: str) -> dict[str, Any]:
         ],
         unit_pref="shares",
     )
+    if shares is None:
+        # Dual-class issuers (e.g. META, GOOG) often report combined diluted share count as a duration flow.
+        for tag in ("WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"):
+            if tag not in us_gaap:
+                continue
+            series = us_gaap[tag].get("units", {}).get("shares", [])
+            valid = [
+                (str(x.get("end", "")), str(x.get("filed", "")), float(x["val"]), str(x.get("form", "")))
+                for x in series
+                if str(x.get("form", "")) in ("10-K", "10-K/A", "10-Q", "10-Q/A") and float(x.get("val", 0)) > 0
+            ]
+            if valid:
+                valid.sort(key=lambda r: (r[0], r[1]))
+                end_s, _, val, form = valid[-1]
+                shares = (val, end_s, form)
+                break
 
     def _pack(tup: tuple[float, str, str] | None) -> dict[str, Any] | None:
         if not tup:
@@ -411,6 +532,10 @@ def fetch_sec_fundamentals(query: str, ticker_hint: str) -> dict[str, Any]:
         "sga_expense": _pack(sga),
         "capex": _pack(capex),
         "operating_cash_flow": _pack(ocf),
+        "interest_expense": _pack(interest_exp),
+        "da_expense": _pack(da),
+        "rev_cagr_3y_pct": round(rev_cagr_3y, 1) if rev_cagr_3y is not None else None,
+        "op_margin_trend": margin_trend,
     }
     result["balance_sheet"] = {
         "cash_and_st_investments": total_cash,
@@ -475,6 +600,11 @@ def fetch_company_dossier(query: str) -> dict[str, Any]:
     capex = inc.get("capex", {}).get("value") if inc.get("capex") else None
     ocf = inc.get("operating_cash_flow", {}).get("value") if inc.get("operating_cash_flow") else None
     fcf = (ocf - capex) if (ocf is not None and capex is not None) else None
+    interest = inc.get("interest_expense", {}).get("value") if inc.get("interest_expense") else None
+    da_val = inc.get("da_expense", {}).get("value") if inc.get("da_expense") else None
+    ebitda = (opinc + da_val) if (opinc is not None and da_val is not None) else None
+    st_debt = bs.get("short_term_debt")
+    cash_st = bs.get("cash_and_st_investments")
 
     assets = bs.get("total_assets")
     ppe = bs.get("ppe_net")
@@ -487,17 +617,24 @@ def fetch_company_dossier(query: str) -> dict[str, Any]:
         "enterprise_value": ev,
         "ev_to_equity": (ev / market_cap) if (ev and market_cap and market_cap > 0) else 1.0,
         "net_debt_to_ev_pct": (net_debt / ev * 100.0) if (net_debt is not None and ev and ev > 0 and not is_financial) else None,
+        "net_debt_to_ebitda": (net_debt / ebitda) if (net_debt is not None and ebitda and ebitda > 0 and not is_financial) else None,
+        "interest_coverage": (opinc / abs(interest)) if (opinc is not None and interest and abs(interest) > 0 and not is_financial) else None,
+        "cash_to_st_debt": (cash_st / st_debt) if (cash_st is not None and st_debt and st_debt > 0) else None,
         "gross_margin_pct": (gp / rev * 100.0) if (gp is not None and rev and rev > 0) else None,
         "operating_margin_pct": (opinc / rev * 100.0) if (opinc is not None and rev and rev > 0) else None,
+        "fcf_margin_pct": (fcf / rev * 100.0) if (fcf is not None and rev and rev > 0) else None,
+        "fcf_yield_pct": (fcf / market_cap * 100.0) if (fcf is not None and market_cap and market_cap > 0) else None,
         "rd_to_revenue_pct": (rd / rev * 100.0) if (rd is not None and rev and rev > 0) else None,
         "capex_to_revenue_pct": (capex / rev * 100.0) if (capex is not None and rev and rev > 0) else None,
         "ppe_to_assets_pct": (ppe / assets * 100.0) if (ppe is not None and assets and assets > 0) else None,
         "intangibles_to_assets_pct": ((goodwill + intangibles) / assets * 100.0) if (assets and assets > 0 and (goodwill or intangibles)) else None,
         "ev_to_revenue": (ev / rev) if (ev and rev and rev > 0) else None,
         "ev_to_ebit": (ev / opinc) if (ev and opinc and opinc > 0) else None,
+        "ev_to_ebitda": (ev / ebitda) if (ev and ebitda and ebitda > 0) else None,
         "pe_ratio": (market_cap / netinc) if (market_cap and netinc and netinc > 0) else None,
         "price_to_book": (market_cap / equity_bv) if (market_cap and equity_bv and equity_bv > 0) else None,
         "fcf": fcf,
+        "ebitda": ebitda,
     }
 
     return {
@@ -534,6 +671,8 @@ def format_dossier_markdown(dossier: dict[str, Any]) -> str:
             px_line += f" | 5Y CAGR: {mkt['cagr_5y_pct']:+.1f}%"
         if mkt.get("annualized_vol_pct") is not None:
             px_line += f" | Ann. Vol: {mkt['annualized_vol_pct']:.1f}%"
+        if mkt.get("beta_5y_spy") is not None:
+            px_line += f" | 5Y Beta vs SPY: **{mkt['beta_5y_spy']:.2f}** (CAPM Ke ≈ {mkt['capm_cost_of_equity_pct']:.1f}%)"
         lines.append(px_line)
 
     if r.get("market_cap"):
@@ -552,8 +691,15 @@ def format_dossier_markdown(dossier: dict[str, Any]) -> str:
             f"Gross Margin {_fmt_pct(r.get('gross_margin_pct'))} | "
             f"Operating Margin {_fmt_pct(r.get('operating_margin_pct'))} | "
             f"Net Income {_fmt_usd(inc.get('net_income', {}).get('value') if inc.get('net_income') else None)} | "
-            f"FCF {_fmt_usd(r.get('fcf'))}"
+            f"FCF {_fmt_usd(r.get('fcf'))} (FCF Margin {_fmt_pct(r.get('fcf_margin_pct'))}, FCF Yield {_fmt_pct(r.get('fcf_yield_pct'))})"
         )
+        trend_parts: list[str] = []
+        if inc.get("rev_cagr_3y_pct") is not None:
+            trend_parts.append(f"3Y Revenue CAGR: **{inc['rev_cagr_3y_pct']:+.1f}%**")
+        if inc.get("op_margin_trend"):
+            trend_parts.append("FY Operating Margin Trend: " + ", ".join(inc["op_margin_trend"]))
+        if trend_parts:
+            lines.append(f"- **Multi-Year Operating Trend:** {' | '.join(trend_parts)}")
         lines.append(
             f"- **Intensity Ratios (Zero-Privacy Structural Signals):** "
             f"R&D/Rev {_fmt_pct(r.get('rd_to_revenue_pct'))} *(Bloom/Verrecchia leakage)* | "
@@ -563,14 +709,22 @@ def format_dossier_markdown(dossier: dict[str, Any]) -> str:
         )
 
     if bs.get("total_assets") is not None:
+        solv_parts: list[str] = []
+        if r.get("interest_coverage") is not None:
+            solv_parts.append(f"EBIT/Interest **{r['interest_coverage']:.1f}x**")
+        if r.get("net_debt_to_ebitda") is not None:
+            solv_parts.append(f"Net Debt/EBITDA **{r['net_debt_to_ebitda']:.2f}x**")
+        if r.get("cash_to_st_debt") is not None:
+            solv_parts.append(f"Cash/ST Debt **{r['cash_to_st_debt']:.2f}x**")
+        solv_str = (" | " + " | ".join(solv_parts)) if solv_parts else ""
         lines.append(
-            f"- **Balance Sheet (as of {bs.get('cash_as_of') or 'latest filing'}):** "
+            f"- **Balance Sheet & Solvency (as of {bs.get('cash_as_of') or 'latest filing'}):** "
             f"Cash & ST Inv {_fmt_usd(bs.get('cash_and_st_investments'))} | "
             f"ST Debt {_fmt_usd(bs.get('short_term_debt'))} | "
             f"Total Debt {_fmt_usd(bs.get('total_debt'))} | "
             f"Net Debt {_fmt_usd(bs.get('net_debt'))} | "
             f"Total Assets {_fmt_usd(bs.get('total_assets'))} | "
-            f"Book Equity {_fmt_usd(bs.get('stockholders_equity'))}"
+            f"Book Equity {_fmt_usd(bs.get('stockholders_equity'))}{solv_str}"
         )
 
     mults: list[str] = []

@@ -162,7 +162,7 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
             linestyle=":",
             marker="o",
             markersize=3.2,
-            label="Normal Baseline",
+            label="Status Quo (With Privacy)",
             zorder=3,
         )
 
@@ -239,7 +239,7 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
         (f"0-Privacy  {zp[-1]:.0f} ({_fmt_delta(zp[-1])})", zp[-1], main_color)
     ]
     if base:
-        endpoints.append((f"Baseline  {base[-1]:.0f} ({_fmt_delta(base[-1])})", base[-1], "#94a3b8"))
+        endpoints.append((f"Status Quo  {base[-1]:.0f} ({_fmt_delta(base[-1])})", base[-1], "#94a3b8"))
 
     placed = _deconflict_y(endpoints, min_gap=(y_max - y_min) * 0.068)
     for label_text, y_true, y_draw, col in placed:

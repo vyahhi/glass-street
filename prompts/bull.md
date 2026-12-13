@@ -9,10 +9,11 @@ Your job is to build the **strongest, most rigorously grounded BULL case** for t
 - **Balance Sheet & Scale:** How do net cash, tangible assets (`PP&E/Assets`), or standardized throughput protect the business from Prat (2005) / Bernstein (2012) conformity drag or Dang–Gorton–Holmström funding runs?
 - **Physical-Layer & Reversible Control (*Brin 1998*):** When static API keys, passwords, and crypto private keys fail, does this company own physical wires/circuits, biometric/hardware access, behavioral-attribution security, or legally reversible custody that captures demand fleeing broken bearer-secret systems?
 
-**Rules:**
-- Use the actual revenue, margins, R&D/Rev, PP&E/Assets, and debt/cash figures from the dossier.
-- Be concrete and falsifiable—no generic cheerleading.
-- Output a tight **300–450 word Bull Memo** with:
-  1. **Core Bull Thesis (2 sentences)**
-  2. **Top 3 Quantitative Upside Drivers** (citing specific segments, SEC ratios, and economic papers)
-  3. **Suggested Bull-Case Segment Multipliers** (Revenue %, Margin %, Multiple % vs. normal Yr-5 baseline)
+- **General-Equilibrium Relative Winner Check:** Remember *every rival and customer* loses privacy simultaneously! Name this company's **top 2–3 direct competitors** and explain where this company **gains relative market share** even if industry margins tighten.
+- **Rules:**
+  - Use the actual revenue, 3Y growth, margins, `EBIT/Interest`, `Net Debt/EBITDA`, `R&D/Rev`, `PP&E/Assets`, and `Beta/CAPM` figures from the dossier.
+  - Be concrete and falsifiable—no generic cheerleading.
+  - Output a tight **350–450 word Bull Memo** with:
+    1. **Core Bull Thesis (2 sentences)**
+    2. **Top 3 Quantitative Upside Drivers** (citing specific segments, SEC ratios, named rivals, and economic papers)
+    3. **Suggested Bull-Case Segment Multipliers** (Revenue %, Margin %, Multiple % vs. status-quo Yr-5 baseline)
