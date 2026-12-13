@@ -2,7 +2,7 @@
 
 A minimal CLI agent powered by **Codex** + [`agent.md`](./agent.md) that evaluates the future of any public stock (or private company) under the **Zero-Privacy Scenario**—where all private information becomes universally accessible and continuously queryable by AI agents.
 
-Built for **Sundai Club Hack 154: AI, Security & Privacy** (Dec 13, 2026).
+Built for [Sundai Club Hack 154: AI, Security & Privacy](https://www.sundai.club/events/boston/ai-security-privacy-hack-154) (Dec 13, 2026).
 
 ---
 
