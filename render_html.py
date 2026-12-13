@@ -761,6 +761,28 @@ def render_html_report(
       return node;
     }}
 
+    function labelToYears(p, idx) {{
+      if (p.years != null && !Number.isNaN(Number(p.years))) return Number(p.years);
+      const s = String(p.label || "").trim().toLowerCase();
+      if (["today", "now", "t0", "t+0", "0"].includes(s)) return 0;
+      let m = s.match(/^(?:day|d)[\\s+]*(\\d+(?:\\.\\d+)?)$/);
+      if (m) return Number(m[1]) / 365;
+      m = s.match(/^(?:week|wk|w)[\\s+]*(\\d+(?:\\.\\d+)?)$/);
+      if (m) return Number(m[1]) / 52;
+      m = s.match(/^(?:month|mo|m)[\\s+]*(\\d+(?:\\.\\d+)?)$/);
+      if (m) return Number(m[1]) / 12;
+      m = s.match(/^(?:year|yr|y)[\\s+]*(\\d+(?:\\.\\d+)?)$/);
+      if (m) return Number(m[1]);
+      return null;
+    }}
+
+    const parsedYears = pts.map((p, i) => labelToYears(p, i));
+    const useLinearTime = parsedYears.every(v => v !== null);
+    const xVals = useLinearTime ? parsedYears : pts.map((_, i) => i);
+    const xMin = xVals[0];
+    const xMax = xVals[xVals.length - 1];
+    const xSpan = Math.max(xMax - xMin, 1);
+
     function draw() {{
       while (svg.firstChild) svg.removeChild(svg.firstChild);
 
@@ -777,7 +799,8 @@ def render_html_report(
       const yMin = Math.max(0, rawMin - span * 0.16);
       const yMax = rawMax + span * 0.2;
 
-      const xPos = i => pad.left + (i / (pts.length - 1)) * plotW;
+      const xPosVal = xv => pad.left + ((xv - xMin) / xSpan) * plotW;
+      const xPos = i => xPosVal(xVals[i]);
       const yPos = v => pad.top + ((yMax - v) / (yMax - yMin)) * plotH;
 
       // Grid lines
@@ -792,14 +815,22 @@ def render_html_report(
       // Today = 100 reference line
       const y100 = yPos(100);
       svg.appendChild(el("line", {{ x1: pad.left, x2: W - pad.right, y1: y100, y2: y100, stroke: "#475569", "stroke-width": 1.2, "stroke-dasharray": "5 5" }}));
-      svg.appendChild(el("text", {{ x: pad.left + 6, y: y100 - 7, fill: "#94a3b8", "font-size": 11 }}, "Today = 100"));
 
-      // X-axis labels
-      pts.forEach((p, i) => {{
-        const x = xPos(i);
-        svg.appendChild(el("line", {{ x1: x, x2: x, y1: pad.top, y2: H - pad.bottom, stroke: "#172033", "stroke-width": 1, "stroke-dasharray": "2 4" }}));
-        svg.appendChild(el("text", {{ x, y: H - pad.bottom + 24, fill: "#e2e8f0", "font-size": 12, "font-weight": 600, "text-anchor": "middle" }}, p.label));
-      }});
+      // Uniform X-axis ticks (Today, Year 1 .. Year 5)
+      if (useLinearTime) {{
+        const maxYr = Math.max(1, Math.round(xMax));
+        for (let yr = 0; yr <= maxYr; yr++) {{
+          const x = xPosVal(yr);
+          svg.appendChild(el("line", {{ x1: x, x2: x, y1: pad.top, y2: H - pad.bottom, stroke: "#172033", "stroke-width": 1, "stroke-dasharray": "2 4" }}));
+          svg.appendChild(el("text", {{ x, y: H - pad.bottom + 24, fill: "#e2e8f0", "font-size": 12, "font-weight": 600, "text-anchor": "middle" }}, yr === 0 ? "Today" : `Year ${{yr}}`));
+        }}
+      }} else {{
+        pts.forEach((p, i) => {{
+          const x = xPos(i);
+          svg.appendChild(el("line", {{ x1: x, x2: x, y1: pad.top, y2: H - pad.bottom, stroke: "#172033", "stroke-width": 1, "stroke-dasharray": "2 4" }}));
+          svg.appendChild(el("text", {{ x, y: H - pad.bottom + 24, fill: "#e2e8f0", "font-size": 12, "font-weight": 600, "text-anchor": "middle" }}, p.label));
+        }});
+      }}
 
       // Uncertainty band
       if (state.band) {{
@@ -827,7 +858,7 @@ def render_html_report(
       svg.appendChild(el("path", {{ d: dMain, fill: "none", stroke: MAIN_COLOR, "stroke-width": 7, "stroke-opacity": 0.16 }}));
       svg.appendChild(el("path", {{ d: dMain, fill: "none", stroke: MAIN_COLOR, "stroke-width": 3 }}));
       pts.forEach((p, i) => {{
-        svg.appendChild(el("circle", {{ cx: xPos(i), cy: yPos(p.zero_privacy), r: 5, fill: "#0b111d", stroke: MAIN_COLOR, "stroke-width": 2.4 }}));
+        svg.appendChild(el("circle", {{ cx: xPos(i), cy: yPos(p.zero_privacy), r: 4.5, fill: "#0b111d", stroke: MAIN_COLOR, "stroke-width": 2.2 }}));
       }});
 
       // Milestone annotations (up to 3)
@@ -846,7 +877,8 @@ def render_html_report(
         const labelY = above ? yi - 30 : yi + 34;
         const text = String(item.p.event);
         const boxW = Math.max(92, text.length * 7.2 + 18);
-        const boxX = Math.max(pad.left + 4, Math.min(W - pad.right - boxW - 4, xi - boxW / 2));
+        const preferX = xi < pad.left + 35 ? pad.left + 16 : xi - boxW / 2;
+        const boxX = Math.max(pad.left + 8, Math.min(W - pad.right - boxW - 4, preferX));
         svg.appendChild(el("line", {{ x1: xi, x2: boxX + boxW / 2, y1: yi + (above ? -6 : 6), y2: labelY + (above ? 10 : -14), stroke: MAIN_COLOR, "stroke-width": 1.1, "stroke-opacity": 0.85 }}));
         svg.appendChild(el("rect", {{ x: boxX, y: labelY - 14, width: boxW, height: 24, rx: 6, fill: "#1e293b", stroke: MAIN_COLOR, "stroke-width": 1 }}));
         svg.appendChild(el("text", {{ x: boxX + boxW / 2, y: labelY + 2, fill: "#f1f5f9", "font-size": 11, "font-weight": 600, "text-anchor": "middle" }}, text));
@@ -871,17 +903,19 @@ def render_html_report(
         svg.appendChild(el("text", {{ x: W - pad.right + 14, y: item.y + 4, fill: item.color, "font-size": 12.5, "font-weight": 700 }}, item.text));
       }});
 
-      // Interactive hover overlay
+      // Interactive hover overlay using Voronoi x-intervals
       const hoverLine = el("line", {{ x1: 0, x2: 0, y1: pad.top, y2: H - pad.bottom, stroke: "#64748b", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" }});
       svg.appendChild(hoverLine);
 
+      const xs = pts.map((_, i) => xPos(i));
       pts.forEach((p, i) => {{
-        const cx = xPos(i);
-        const stepW = plotW / (pts.length - 1);
+        const cx = xs[i];
+        const leftEdge = i === 0 ? pad.left - 14 : (xs[i - 1] + cx) / 2;
+        const rightEdge = i === pts.length - 1 ? W - pad.right + 14 : (cx + xs[i + 1]) / 2;
         const hit = el("rect", {{
-          x: i === 0 ? pad.left - 16 : cx - stepW / 2,
+          x: leftEdge,
           y: pad.top,
-          width: i === 0 || i === pts.length - 1 ? stepW / 2 + 16 : stepW,
+          width: Math.max(4, rightEdge - leftEdge),
           height: plotH,
           fill: "transparent",
           style: "cursor: crosshair;",

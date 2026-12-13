@@ -58,11 +58,42 @@ def _deconflict_y(positions: list[tuple[str, float, str]], min_gap: float) -> li
     return placed
 
 
+def label_to_years(label: str, explicit_years: Any = None) -> float | None:
+    """Convert a horizon label ('Today', 'Day 1', 'M3', 'Y2', ...) to numeric years."""
+    if explicit_years is not None:
+        try:
+            return float(explicit_years)
+        except (TypeError, ValueError):
+            pass
+    s = label.strip().lower()
+    if s in ("today", "now", "t0", "t+0", "0"):
+        return 0.0
+    m = re.match(r"^(?:day|d)[\s+]*(\d+(?:\.\d+)?)$", s)
+    if m:
+        return float(m.group(1)) / 365.0
+    m = re.match(r"^(?:week|wk|w)[\s+]*(\d+(?:\.\d+)?)$", s)
+    if m:
+        return float(m.group(1)) / 52.0
+    m = re.match(r"^(?:month|mo|m)[\s+]*(\d+(?:\.\d+)?)$", s)
+    if m:
+        return float(m.group(1)) / 12.0
+    m = re.match(r"^(?:year|yr|y)[\s+]*(\d+(?:\.\d+)?)$", s)
+    if m:
+        return float(m.group(1))
+    return None
+
+
 def render_plot(data: dict[str, Any], output_path: Path) -> Path:
-    """Render the 5-year trajectory to PNG (via matplotlib) or SVG fallback."""
+    """Render the 5-year trajectory to PNG (via matplotlib) on a uniform linear time axis."""
     points = data["points"]
     labels = [str(p["label"]) for p in points]
-    x = list(range(len(points)))
+    parsed_x = [label_to_years(str(p["label"]), p.get("years")) for p in points]
+    if all(v is not None for v in parsed_x):
+        x = [float(v) for v in parsed_x]  # type: ignore[arg-type]
+        linear_time = True
+    else:
+        x = [float(i) for i in range(len(points))]
+        linear_time = False
 
     zp = [float(p["zero_privacy"]) for p in points]
     low = [float(p.get("low", p["zero_privacy"])) for p in points]
@@ -111,16 +142,7 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
     ax.grid(True, axis="y", color=grid_color, linewidth=0.8, linestyle="-", zorder=0)
     ax.grid(True, axis="x", color=grid_color, linewidth=0.5, linestyle=":", alpha=0.65, zorder=0)
     ax.axhline(100.0, color="#475569", linewidth=1.1, linestyle="--", alpha=0.85, zorder=1)
-    ax.text(
-        0.04,
-        100.0 + span * 0.022,
-        "Today = 100",
-        color="#94a3b8",
-        fontsize=8.5,
-        va="bottom",
-        ha="left",
-        zorder=2,
-    )
+    x_span = max(x[-1] - x[0], 1.0)
 
     # Shaded uncertainty band for 0-privacy scenario.
     ax.fill_between(
@@ -180,12 +202,13 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
 
     # Inflection event annotations (up to 3, avoiding collisions with ZK/baseline curves).
     events = [(i, str(p["event"]).strip()) for i, p in enumerate(points) if p.get("event")]
-    for idx_e, (xi, ev_text) in enumerate(events[:3]):
-        yi = zp[xi]
+    for idx_e, (pi, ev_text) in enumerate(events[:3]):
+        xi = x[pi]
+        yi = zp[pi]
         above = (idx_e % 2 == 0)
         # Prefer the side away from the ZK curve if it sits right above/below this point.
         if zk is not None:
-            gap_above = zk[xi] - yi
+            gap_above = zk[pi] - yi
             if 0 < gap_above < span * 0.25:
                 above = False
             elif -span * 0.25 < gap_above < 0:
@@ -197,12 +220,12 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
         offset_y = 26 if above else -30
         ha = "center"
         offset_x = 0
-        if xi <= 1:
+        if xi <= x[0] + x_span * 0.12:
             ha = "left"
-            offset_x = 8
-        elif xi >= len(x) - 2:
+            offset_x = 18
+        elif xi >= x[-1] - x_span * 0.12:
             ha = "right"
-            offset_x = -8
+            offset_x = -14
         ax.annotate(
             ev_text,
             xy=(xi, yi),
@@ -242,7 +265,7 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
     placed = _deconflict_y(endpoints, min_gap=(y_max - y_min) * 0.068)
     for label_text, y_true, y_draw, col in placed:
         ax.text(
-            end_x + 0.16,
+            end_x + x_span * 0.032,
             y_draw,
             label_text,
             color=col,
@@ -255,7 +278,7 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
         )
         if abs(y_draw - y_true) > (y_max - y_min) * 0.01:
             ax.plot(
-                [end_x + 0.04, end_x + 0.13],
+                [end_x + x_span * 0.008, end_x + x_span * 0.025],
                 [y_true, y_draw],
                 color=col,
                 linewidth=0.8,
@@ -263,11 +286,18 @@ def render_plot(data: dict[str, Any], output_path: Path) -> Path:
                 clip_on=False,
             )
 
-    # Axes styling.
-    ax.set_xlim(-0.18, end_x + 0.15)
+    # Axes styling (uniform linear time axis in years when horizons are parseable).
+    ax.set_xlim(x[0] - x_span * 0.03, end_x + x_span * 0.025)
     ax.set_ylim(y_min, y_max)
-    ax.set_xticks(x)
-    ax.set_xticklabels(labels, color=text_primary, fontsize=9.5, fontweight="medium")
+    if linear_time:
+        max_yr = max(1, int(round(end_x)))
+        ticks = [float(yr) for yr in range(0, max_yr + 1)]
+        tick_labels = ["Today" if yr == 0 else f"Year {yr}" for yr in range(0, max_yr + 1)]
+        ax.set_xticks(ticks)
+        ax.set_xticklabels(tick_labels, color=text_primary, fontsize=9.5, fontweight="medium")
+    else:
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels, color=text_primary, fontsize=9.5, fontweight="medium")
     ax.tick_params(axis="y", colors=text_muted, labelsize=9.2)
     ax.tick_params(axis="x", length=0, pad=8)
     ax.yaxis.set_major_formatter(FuncFormatter(lambda val, _: f"{val:.0f}"))
