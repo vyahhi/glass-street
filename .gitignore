@@ -6,4 +6,5 @@ __pycache__/
 reports/*.md
 reports/*.png
 reports/*.svg
+reports/*.html
 !reports/.gitkeep

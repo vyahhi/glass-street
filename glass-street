@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 from plot_trajectory import extract_trajectory, render_plot
+from render_html import render_html_report
 
 ROOT_DIR = Path(__file__).resolve().parent
 DEFAULT_PROMPT_PATH = ROOT_DIR / "agent.md"
@@ -122,10 +123,20 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Skip generating the 5-year stock trajectory PNG plot.",
     )
     parser.add_argument(
-        "--open",
-        dest="open_plot",
+        "--html",
+        type=Path,
+        help="Write the interactive browser HTML report to this exact path (defaults alongside saved report).",
+    )
+    parser.add_argument(
+        "--no-html",
         action="store_true",
-        help="Open the generated PNG plot automatically after rendering (macOS/Linux).",
+        help="Skip generating the interactive browser HTML report.",
+    )
+    parser.add_argument(
+        "--open",
+        dest="open_report",
+        action="store_true",
+        help="Open the generated HTML report (or PNG if --no-html) in your browser.",
     )
     parser.add_argument(
         "--no-save",
@@ -176,12 +187,14 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     save_path: Path | None = None
+    timestamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    suffix = "-zk" if args.zk else ""
+    base_stem = f"{slugify(stock)}{suffix}-{timestamp}"
+
     if args.output is not None:
         save_path = args.output.expanduser().resolve()
     elif not args.no_save:
-        timestamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-        suffix = "-zk" if args.zk else ""
-        save_path = REPORTS_DIR / f"{slugify(stock)}{suffix}-{timestamp}.md"
+        save_path = REPORTS_DIR / f"{base_stem}.md"
 
     plot_path: Path | None = None
     if not args.no_plot:
@@ -190,9 +203,16 @@ def main(argv: list[str] | None = None) -> int:
         elif save_path is not None:
             plot_path = save_path.with_suffix(".png")
         else:
-            timestamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-            suffix = "-zk" if args.zk else ""
-            plot_path = REPORTS_DIR / f"{slugify(stock)}{suffix}-{timestamp}.png"
+            plot_path = REPORTS_DIR / f"{base_stem}.png"
+
+    html_path: Path | None = None
+    if not args.no_html:
+        if args.html is not None:
+            html_path = args.html.expanduser().resolve()
+        elif save_path is not None:
+            html_path = save_path.with_suffix(".html")
+        else:
+            html_path = REPORTS_DIR / f"{base_stem}.html"
 
     with tempfile.NamedTemporaryFile(prefix="glass-street-", suffix=".md", delete=False) as tmp:
         tmp_output = Path(tmp.name)
@@ -225,6 +245,8 @@ def main(argv: list[str] | None = None) -> int:
             print("# Would save report to:", save_path)
         if plot_path:
             print("# Would save 5-year plot to:", plot_path)
+        if html_path:
+            print("# Would save browser HTML to:", html_path)
         print("\n" + full_prompt)
         tmp_output.unlink(missing_ok=True)
         return 0
@@ -303,10 +325,20 @@ def main(argv: list[str] | None = None) -> int:
             if not args.quiet:
                 print(f"[glass-street] Saved report to {save_path}", file=sys.stderr)
 
-        if args.open_plot and rendered_plot is not None:
+        rendered_html: Path | None = None
+        if html_path is not None:
+            try:
+                rendered_html = render_html_report(report, html_path, png_path=rendered_plot)
+                if not args.quiet:
+                    print(f"[glass-street] Saved HTML report to {rendered_html}", file=sys.stderr)
+            except Exception as exc:
+                print(f"[glass-street] warning: failed to render HTML report: {exc}", file=sys.stderr)
+
+        if args.open_report:
+            target = rendered_html or rendered_plot
             opener = shutil.which("open") or shutil.which("xdg-open")
-            if opener:
-                subprocess.Popen([opener, str(rendered_plot)])
+            if target is not None and opener:
+                subprocess.Popen([opener, str(target)])
 
         print(report)
         return 0
