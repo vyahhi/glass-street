@@ -70,7 +70,8 @@ def _parse_table(lines: list[str]) -> tuple[list[str], list[list[str]]]:
 
 
 def _render_score_bar(score_str: str) -> str:
-    m = re.search(r"([+-]?\d+(?:\.\d+)?)", score_str)
+    clean = score_str.replace("\u2212", "-").replace("\u2013", "-")
+    m = re.search(r"([+-]?\d+(?:\.\d+)?)", clean)
     if not m:
         return html.escape(score_str)
     val = max(-5.0, min(5.0, float(m.group(1))))
