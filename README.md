@@ -73,14 +73,14 @@ python3 plot_trajectory.py ./reports/unh-*.md
 
 Edit [`agent.md`](./agent.md) directly to tune the model's thesis or output template. Out of the box, it evaluates every stock across:
 
-1. **Opacity & Data-Exclusivity Rents** *(Acquisti et al. 2016; Bergemann et al. 2022)*
-2. **Hirshleifer & Reclassification Risk** *(Hirshleifer 1971; Handel et al. 2015)*
-3. **Complementary Physical Bottlenecks** *(Teece 1986)*
-4. **Oligopoly Collusion vs. Compression** *(Albæk et al. 1997; Luco 2019; Brown & Goolsbee 2002)*
-5. **R&D Spillovers vs. Business Stealing** *(Bloom et al. 2013; Verrecchia 1983)*
-6. **Funding Opacity & Run Fragility** *(Dang, Gorton & Holmström 2015; Morris & Shin 2002)*
-7. **Action-Transparency & AI Bargaining** *(Prat 2005; Bernstein 2012)*
-8. **Nonrival Data & Macro Utilization** *(Jones & Tonetti 2020)*
-9. **Bearer-Secret Extinction & Auth Rebuild** *(Brin 1998 — death of static API keys, secret vaults & crypto private keys; shift to physical wires, biometrics, instant attribution & reversible ledgers)*
+1. **Opacity & Data-Exclusivity Rents** *(Acquisti et al. 2016; Bergemann et al. 2022)* — You can't charge people to peek at your secret notebook if everyone already has a free copy of it.
+2. **Hirshleifer & Reclassification Risk** *(Hirshleifer 1971; Handel et al. 2015)* — Healthy kids won't chip into a shared "just in case someone gets sick" piggy bank if everyone already knows ahead of time exactly who is going to get sick.
+3. **Complementary Physical Bottlenecks** *(Teece 1986)* — Even if everyone copies your secret lemonade recipe, they still can't copy the only lemonade stand on the playground.
+4. **Oligopoly Collusion vs. Compression** *(Albæk et al. 1997; Luco 2019; Brown & Goolsbee 2002)* — When every price tag is public, lots of small shops race to be cheapest—but if only two big shops exist, they keep prices high because neither can sneak a secret discount.
+5. **R&D Spillovers vs. Business Stealing** *(Bloom et al. 2013; Verrecchia 1983)* — Everyone gets to learn from each other's science homework for free, until nobody wants to do the hard homework first because the other kids just copy it.
+6. **Funding Opacity & Run Fragility** *(Dang, Gorton & Holmström 2015; Morris & Shin 2002)* — If everyone peeks into the cookie jar at the same time and sees it's running low, every kid grabs their cookies at once and empties it instantly.
+7. **Action-Transparency & AI Bargaining** *(Prat 2005; Bernstein 2012)* — When someone watches every tiny move you make, you stop trying weird creative ideas and play it safe—while super-smart robot shoppers haggle every extra penny off your price.
+8. **Nonrival Data & Macro Utilization** *(Jones & Tonetti 2020)* — When everyone knows who takes good care of things and where every unused bike or tool is sitting, the whole neighborhood shares way more and wastes way less.
+9. **Bearer-Secret Extinction & Auth Rebuild** *(Brin 1998)* — If every secret password and treasure-chest key is written on the wall, secret digital coins vanish—and only things protected by real doors, real wires, and rules that can undo a theft stay safe.
 
 > *Disclaimer: Thought-experiment & mechanism-design tool for Sundai Hack 154—not financial advice.*
