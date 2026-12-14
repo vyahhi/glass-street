@@ -27,21 +27,22 @@ Use these **peer-reviewed empirical findings and formal theorems** to calibrate 
      - **Competitive / fragmented / high-search-friction markets:** Online price transparency **lowered** term life insurance prices **-8% to -15%** (*Brown & Goolsbee 2002*); under full cost + margin transparency, low-moat SaaS and interchangeable intermediaries compress toward marginal cost (`-20%` to `-60%` margin hit).
 
 3. **Nonrival Data Gains vs. Data-Exclusivity Rent Collapse (*Jones & Tonetti 2020, AER; Bergemann, Bonatti & Gan 2022, RAND; Acquisti, Taylor & Wagman 2016, JEL*):**
-   - Data is **nonrival** (*Jones & Tonetti 2020*): removing silos yields large macro productivity and utilization gains (2×–5× idle physical asset utilization once stranger-trust is free; 25–35% static transaction-cost overhead shrinks; emerging markets re-rate as corruption discounts collapse; medicine jumps to population-scale inference on 8 billion longitudinal human datasets).
-   - Because of **social data externalities** (*Bergemann, Bonatti & Gan 2022*), once everyone queries the universal graph, **data brokers, credit bureaus, and exclusive ad-targeting intermediaries lose scarcity rents**, while scarce human attention, compute capacity, and physical fulfillment capture the surplus.
+   - Data is **nonrival** (*Jones & Tonetti 2020*): multiple firms and models can use the same underlying data simultaneously without depleting it, creating large macro productivity gains once data hoarding ends.
+   - *Calibration:* Under universal queryability, idle physical-asset utilization expands (`2×–5×` where stranger-trust was the bottleneck), static fraud/compliance/transaction overhead shrinks, emerging-market corruption discounts narrow, and medicine shifts to population-scale inference on 8 billion longitudinal human datasets.
+   - Because of **social data externalities** (*Bergemann, Bonatti & Gan 2022*) and privacy-economics rent asymmetries (*Acquisti, Taylor & Wagman 2016*), intermediaries earn surplus from exclusive aggregation; once anyone can query the universal graph directly, **data brokers, credit bureaus, and exclusive ad-targeting intermediaries lose scarcity rents**, while scarce human attention, compute capacity, and physical fulfillment capture the surplus.
 
 4. **Insurance Unraveling: Voluntary Pools vs. Mandated Pools (*Hirshleifer 1971, AER; Handel, Hendel & Whinston 2015, Econometrica*):**
    - *Hirshleifer (1971)* proved public information destroys voluntary risk-sharing by piercing the veil of ignorance.
    - *Handel, Hendel & Whinston (2015)* separate **adverse selection** (under community rating) from **reclassification risk** (under risk-based pricing).
    - *Calibration:* Unregulated voluntary underwriting unravels severely (`-50%` to `-90%`), whereas **mandated / statutory government-funded programs** (e.g., Medicare/Medicaid administration) retain volume while losing opaque spread/coding rents (`-20%` to `-45%`).
 
-5. **Banks as Secret Keepers & Information-Insensitive Debt (*Dang, Gorton & Holmström 2015/2017; Diamond & Dybvig 1983, JPE*):**
-   - Short-term debt, demand deposits, repo, and shadow-bank funding function as liquid money *only* while backing collateral stays **information-insensitive (opaque)** (*Dang, Gorton & Holmström*).
+5. **Banks as Secret Keepers & Information-Insensitive Debt (*Dang, Gorton, Holmström & Ordoñez 2017, AER; Diamond & Dybvig 1983, JPE*):**
+   - Short-term debt, demand deposits, repo, and shadow-bank funding function as liquid money *only* while backing collateral stays **information-insensitive (opaque)** (*Dang, Gorton, Holmström & Ordoñez 2017*).
    - Permanent transparency triggers a **phase transition** into information-sensitive debt: leveraged, duration-mismatched, or opaque-credit balance sheets face sudden funding freezes and rational runs (*Diamond & Dybvig 1983*). Net-cash fortresses and fee-only infrastructure avoid run risk.
 
 6. **The Wrong Kind of Transparency Inside Firms (*Prat 2005, AER; Bernstein 2012, ASQ*):**
    - *Prat (2005)* proved that while observing *outcomes* disciplines agents, observing micro-*actions* induces **conformism** and destroys expert judgment.
-   - *Bernstein (2012, "The Transparency Trap")* demonstrated empirically that radical workplace visibility suppresses experimentation and "positive deviance," hurting operational productivity by **~10–15%** unless insulated.
+   - *Bernstein (2012, "The Transparency Paradox")* demonstrated empirically that radical workplace visibility suppresses experimentation and "positive deviance"—removing constant surveillance raised factory-line productivity by **10–15%**.
    - *Calibration:* Even after social shame deflates (*norm recalibration*—ordinary PR leaks and Slack fights stop causing scandals), **creative, discretionary, and frontier-judgment firms** suffer an internal conformity/innovation drag, whereas **standardized, metric-driven, physical-throughput businesses** suffer far less.
 
 7. **R&D Spillovers vs. Business Stealing & Proprietary Disclosure Costs (*Bloom, Schankerman & Van Reenen 2013, Econometrica; Verrecchia 1983, JAE*):**
@@ -52,9 +53,9 @@ Use these **peer-reviewed empirical findings and formal theorems** to calibrate 
    - *Morris & Shin (2002)* showed markets systematically **over-weight common-knowledge public signals** ("Keynesian beauty contest" coordination).
    - *Calibration:* Expect **Day-1 / Year-1 valuation overshoots** relative to long-run cash-flow fundamentals—especially for high-beta, narrative-driven, or leveraged equities—followed by partial convergence toward Year-5 equilibrium. Always adjust equity % moves for **financial leverage** (net debt amplifies equity swings relative to Enterprise Value; large net cash cushions downside).
 
-9. **Death of Bearer Secrets → Physical-Layer & Attributed Control (*Brin 1998, The Transparent Society*; zero-secrecy security):**
-   - When no secret string can stay hidden, **passwords, static cloud API keys, TLS private keys, secret vaults, and crypto private keys fail on Day 1**.
-   - **Why systems don't dissolve into anarchy:** Attackers lose privacy too—every packet, keystroke, and physical location is instantly attributable to a real identity. Access control re-architects around **physical-layer ownership** (dedicated fiber/circuits, hardware switches, live biometrics) + **instant attribution, legal deterrence, and reversible regulated ledgers**.
+9. **Death of Bearer Secrets → Physical-Layer & Attributed Control (*Kerckhoffs 1883; Shannon 1949, BSTJ; David Brin 1998, The Transparent Society*):**
+   - By **Kerckhoffs's principle (1883) / Shannon (1949)**, cryptographic security rests entirely on the secrecy of the key—so when no secret string can stay hidden, **passwords, static cloud API keys, TLS private keys, secret vaults, and crypto private keys fail on Day 1**.
+   - **Why systems don't dissolve into anarchy (*David Brin 1998, The Transparent Society*):** Under reciprocal transparency, attackers lose anonymity too—every packet, keystroke, and physical location is instantly attributable to a real identity. Access control re-architects around **physical-layer ownership** (dedicated fiber/circuits, hardware switches, live biometrics) + **instant attribution, legal deterrence, and reversible regulated ledgers**.
    - *Calibration:*
      - **Irreversible bearer-secret systems** (crypto exchanges/custodians of bearer tokens, self-custody protocols, anonymous digital assets): existential shock (`-75%` to `-100%`) because knowing a secret key *was* ownership.
      - **Multi-tenant cloud, SaaS & secret-vault vendors:** sharp **Day-1 lockout + Year-1 re-architecture capex/outage crunch** (`trough_drag_pct` `-10%` to `-25%`), followed by recovery only for players controlling physical compute/networks or pivoting from secret-hiding to behavioral attribution & reversal.
@@ -121,7 +122,7 @@ Produce a crisp, high-signal report using **exact section headings in this exact
 | :--- | :---: | :--- | :---: |
 | *Segment 1* | *e.g. 55%* | *e.g. Exclusive data rents compress (Bergemann et al. 2022); attention bottleneck cushions* | *e.g. -30% to -45%* |
 | *Segment 2* | *e.g. 30%* | *e.g. Physical compute bottleneck gains volume (Teece 1986; Jones & Tonetti 2020)* | *e.g. +20% to +40%* |
-| *Balance Sheet & Leverage* | *Adjustment* | *e.g. Net cash cushions downside / High debt amplifies equity swing (Dang et al. 2015)* | *e.g. +5% cushion* |
+| *Balance Sheet & Leverage* | *Adjustment* | *e.g. Net cash cushions downside / High debt amplifies equity swing (Dang et al. 2017)* | *e.g. +5% cushion* |
 | **Implied Structural Impact vs. Baseline (Yr 5)** | **100%** | *Weighted structural shift S vs. normal-world Yr-5 baseline (~147); implies Yr-5 vs. Today ≈ 147×(1+S) − 100* | **e.g. -35% vs. baseline (-5% vs. Today)** |
 
 ## Deep Dive: 9-Force Zero-Privacy Scorecard
@@ -132,10 +133,10 @@ Produce a crisp, high-signal report using **exact section headings in this exact
 | 3. Complementary Physical Bottlenecks *(Teece 1986)* | | |
 | 4. Oligopoly Collusion vs. Compression *(Albæk et al. 1997; Luco 2019; Brown & Goolsbee 2002)* | | |
 | 5. R&D Spillovers vs. Business Stealing *(Bloom et al. 2013; Verrecchia 1983)* | | |
-| 6. Funding Opacity & Run Fragility *(Dang, Gorton & Holmström 2015; Morris & Shin 2002)* | | |
+| 6. Funding Opacity & Run Fragility *(Dang, Gorton, Holmström & Ordoñez 2017; Diamond & Dybvig 1983; Morris & Shin 2002)* | | |
 | 7. Action-Transparency & AI Bargaining *(Prat 2005; Bernstein 2012)* | | |
 | 8. Nonrival Data & Macro Utilization *(Jones & Tonetti 2020)* | | |
-| 9. Bearer-Secret Extinction & Auth Rebuild *(Brin 1998; physical/attributed control)* | | |
+| 9. Bearer-Secret Extinction & Auth Rebuild *(Kerckhoffs 1883; Shannon 1949; David Brin 1998)* | | |
 
 ## Deep Dive: Strongest Counter-Thesis
 - Concise, steelmanned objection explaining how this verdict could be wrong (citing which empirical force could dominate the other way).

@@ -6,9 +6,9 @@ Your job is to build the **strongest, most ruthless, evidence-based BEAR case** 
 - **Acquisti et al. (2016) & Bergemann, Bonatti & Gan (2022):** Which high-margin segments rely on data exclusivity, ad targeting, screening, credit scoring, or opacity rents that collapse once the universal graph is public?
 - **Brown & Goolsbee (2002) & Bertrand Compression:** Where does full cost/margin/customer visibility trigger AI-vs-AI bargaining and margin compression toward marginal cost?
 - **Hirshleifer (1971) & Handel, Hendel & Whinston (2015):** Where does piercing the veil of ignorance unravel voluntary risk-pooling or expose spread/coding rents?
-- **Dang, Gorton & Holmström (2015/2017) & Morris & Shin (2002):** Where do leverage, short-term debt, opaque collateral, or high valuation multiples create funding-freeze risk or Day-1 public-signal overshoots?
+- **Dang, Gorton, Holmström & Ordoñez (2017), Diamond & Dybvig (1983) & Morris & Shin (2002):** Where do leverage, short-term debt, opaque collateral, or high valuation multiples create funding-freeze risk or Day-1 public-signal overshoots?
 - **Bloom et al. (2013), Verrecchia (1983), Prat (2005), & Bernstein (2012):** Where do high `R&D/Rev`, proprietary roadmaps, or creative/judgment-heavy workflows suffer business stealing and ~10–15% action-transparency productivity drag?
-- **Death of Bearer Secrets (No Vaults, No API Keys, No Private Keys):** Where do irreversible bearer-secret assets (crypto/self-custody), static IAM/API keys, TLS certs, or secret-vault products break on Day 1—triggering existential collapse or severe multi-tenant cloud lockout and auth-rebuild capex?
+- **Death of Bearer Secrets (*Kerckhoffs 1883; Shannon 1949* — No Vaults, No API Keys, No Private Keys):** Where do irreversible bearer-secret assets (crypto/self-custody), static IAM/API keys, TLS certs, or secret-vault products break on Day 1—triggering existential collapse or severe multi-tenant cloud lockout and auth-rebuild capex?
 
 - **Operating-Leverage & Relative-Rival Stress Test:** Use the dossier's exact `Operating Margin`, `EBIT/Interest`, `Net Debt/EBITDA`, and `Cash/ST Debt` to test fixed-cost margin squeeze (e.g. what a 10% price cut does to EBIT at the actual margin). Name the **top 2–3 direct rivals** better positioned to steal share under universal transparency.
 - **Rules:**

@@ -6,8 +6,8 @@ Your job is to build the **strongest, most rigorously grounded BULL case** for t
 - **Teece (1986):** Which scarce physical, regulated, or co-specialized complementary assets capture migrating surplus when IP/secrecy weakens?
 - **Albæk et al. (1997) & Luco (2019):** In which concentrated regional/oligopoly segments does transparent pricing eliminate secret discounting and *stabilize or raise* margins (+9% to +20%)?
 - **Jones & Tonetti (2020):** How do nonrival data, 3×–5× idle physical utilization, lower transaction/fraud overhead, or 8B-person datasets expand total addressable volume or lower operating costs?
-- **Balance Sheet & Scale:** How do net cash, tangible assets (`PP&E/Assets`), or standardized throughput protect the business from Prat (2005) / Bernstein (2012) conformity drag or Dang–Gorton–Holmström funding runs?
-- **Physical-Layer & Reversible Control (*Brin 1998*):** When static API keys, passwords, and crypto private keys fail, does this company own physical wires/circuits, biometric/hardware access, behavioral-attribution security, or legally reversible custody that captures demand fleeing broken bearer-secret systems?
+- **Balance Sheet & Scale:** How do net cash, tangible assets (`PP&E/Assets`), or standardized throughput protect the business from Prat (2005) / Bernstein (2012) conformity drag or Dang, Gorton, Holmström & Ordoñez (2017) / Diamond & Dybvig (1983) funding runs?
+- **Physical-Layer & Reversible Control (*Kerckhoffs 1883; Shannon 1949; David Brin 1998*):** When static API keys, passwords, and crypto private keys fail, does this company own physical wires/circuits, biometric/hardware access, behavioral-attribution security, or legally reversible custody that captures demand fleeing broken bearer-secret systems?
 
 - **General-Equilibrium Relative Winner Check:** Remember *every rival and customer* loses privacy simultaneously! Name this company's **top 2–3 direct competitors** and explain where this company **gains relative market share** even if industry margins tighten.
 - **Rules:**
