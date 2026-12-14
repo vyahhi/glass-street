@@ -77,10 +77,14 @@ def _lookup_sec_company(query: str, ticker_hint: str) -> dict[str, Any] | None:
         if t == ticker_hint.upper() or t == ticker_clean:
             return entry
 
-    # Fallback: match by company title substring.
-    q_low = query.strip().lower()
+    # Fallback: match by company title only for non-ticker name queries (word-boundary match)
+    # so ETF tickers like XLE or XLI never falsely match "Oxley" or "MaxLinear".
+    q_clean = re.sub(r"\([^)]*\)", "", query).strip()
+    if not q_clean or re.match(r"^[A-Za-z]{1,5}(?:[.\-][A-Za-z])?$", q_clean):
+        return None
+    pattern = re.compile(r"\b" + re.escape(q_clean.lower()) + r"\b")
     for entry in tickers_map.values():
-        if q_low and q_low in str(entry.get("title", "")).lower():
+        if pattern.search(str(entry.get("title", "")).lower()):
             return entry
     return None
 
